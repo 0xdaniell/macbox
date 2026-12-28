@@ -42,6 +42,7 @@ node), makes an SSH key `~/.ssh/macbox_ed25519`, and adds a `Host macbox` block 
 | `MACBOX_VIDEO` | off | `on`: Reims's hardware VideoToolbox and M2 scaler devices, so the guest's H.264/HEVC encoding (the Device panel's stream) and decoding run on the host GPU through VA-API instead of VideoToolbox's software encoder. Needs the video kexts in OpenCore first (`macbox video-kexts`); macOS 26.7 (25G241) only. See [performance.md](performance.md#hardware-video-encoding-macbox_video) |
 | `MACBOX_VIEW_SWITCH` | off | `on`: `macbox view local\|stream` moves the running VM's window between the host's desktop and the browser stream without a restart (Reims 0036). Takes effect at the next `macbox up`, which must run from a shell in the Wayland session |
 | `MACBOX_HOME` | ~/.local/share/macbox | everything macbox keeps |
+| `MACBOX_USB` | empty | Forward one connected USB device by its vendor and product ID. See [USB passthrough](#usb-passthrough). |
 
 Then:
 
@@ -273,6 +274,22 @@ git diff --stat ORIG_HEAD -- src/versions.env src/patches   # anything here: reb
   `$MACBOX_HOME/home/.local/share/reims-ctl/qemu/`, and `qemu/current` points at the one that
   starts. Point it at the previous one (`ln -sfn <id> .../qemu/current`), or check out the previous
   commit and `./macbox build`, then `./macbox down && ./macbox up`.
+
+## USB passthrough
+
+To let macOS use a USB device, rebuild once with `./macbox build` if your QEMU predates
+USB host support. Connect the device and run `lsusb` on Linux. Copy the ID from its line,
+for example `MACBOX_USB=05ac:12a8`, into your macbox config. Run `./macbox down` and then
+`./macbox up`. Check the USB tree in System Information in macOS.
+
+Only the selected device node goes into the container. Leave just one device with that ID
+connected and unmount any storage on it first. The guest gets read and write access. With
+rootless Docker your user needs read and write permission on the device. A host service such
+as `usbmuxd` can also hold an iPhone open. macbox leaves host services alone.
+
+If a reconnect, reboot or pairing changes the USB address, check the ID again and run
+`./macbox down` and `./macbox up` to pick up the new address. Clear `MACBOX_USB` and restart
+the same way to remove access. Hotplug and Xcode pairing have not been verified.
 
 ## Day to day
 
