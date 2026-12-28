@@ -184,7 +184,9 @@ can sign in there; macbox never handles your Apple ID), then:
 ```
 
 It copies the file into the VM, expands and installs it, accepts the license, runs its first
-launch, and adds the iOS Simulator runtime. Expect 30 to 60 minutes.
+launch, and adds the iOS Simulator runtime. Expect 30 to 60 minutes. Xcode 26.6 can install
+the runtime itself and leave an exported bundle. After success you can delete the download
+at the location macbox prints.
 
 ## 12. The simulator pool
 

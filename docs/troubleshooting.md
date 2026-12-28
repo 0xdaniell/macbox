@@ -56,6 +56,7 @@ with `REIMS_VGPU_STATS=1`, a line of frame statistics a second), `./macbox logs 
 
 | Symptom | |
 |---|---|
+| `macbox next` shows the pool as missing after `macbox pool` succeeded | Older versions wrote backslashes into the pool names. Run `./macbox provision 'pool list'` to refresh the guest scripts and configuration and check the existing simulators |
 | `mac-sim` says a pool simulator is "not on the Mac" | `./macbox pool` |
 | every simulator shut down at once | something restarted CoreSimulatorService, which does that. Don't run `killall -9 com.apple.CoreSimulator.CoreSimulatorService` while simulators run |
 | a simulator stuck in "Shutting Down" | kill its leftover render services, then the CoreSimulatorService process with `kill -9` (it ignores SIGTERM then) |

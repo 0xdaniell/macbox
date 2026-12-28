@@ -394,27 +394,40 @@ cmd_xcode() {
 ios_runtimes() { xcrun simctl list runtimes available 2>/dev/null | grep '^iOS ' || true; }
 
 cmd_runtime() {
-  local dmg="${1:-}"
+  local dmg="${1:-}" before out
   say "== iOS Simulator runtime"
   xcode_status >/dev/null || die "install Xcode first (macbox-guest xcode)"
   if [ -n "$dmg" ]; then
     [ -f "$dmg" ] || die "no file $dmg"
     xcrun simctl runtime add "$dmg"
     did "added $(basename "$dmg")"
-  elif [ -n "$(ios_runtimes)" ] && [ "${RUNTIME_FORCE:-}" != 1 ]; then
+  elif before="$(ios_runtimes)" && [ -n "$before" ] && [ "${RUNTIME_FORCE:-}" != 1 ]; then
     ok "already installed (RUNTIME_FORCE=1 downloads Xcode's own one again)"
   else
     # Download to a folder, then add it with simctl: `xcodebuild -downloadPlatform iOS` alone
     # installs as it downloads, and once hung at 99% here after the download had finished.
     # An Intel Mac needs the universal variant (the arm64 one has no x86_64 slices).
-    local out="$DL/runtimes"
-    mkdir -p "$out"
+    # Don't pick up a .dmg from an earlier download when Xcode exports a bundle.
+    mkdir -p "$DL/runtimes"
+    out="$(mktemp -d "$DL/runtimes/ios.XXXXXX")"
     say "  downloading from Apple (about 8 GB; no Apple Account needed)"
     xcodebuild -downloadPlatform iOS -exportPath "$out" -architectureVariant universal
-    dmg="$(ls -t "$out"/*.dmg 2>/dev/null | head -1)"
-    [ -n "$dmg" ] || die "xcodebuild left no .dmg in $out"
-    xcrun simctl runtime add "$dmg"
-    did "added $(basename "$dmg") (delete it to get the space back: rm \"$dmg\")"
+    # Older Xcodes leave a .dmg to add. 26.6 adds the runtime itself and leaves an .exportedBundle.
+    set -- "$out"/*.dmg
+    if [ -f "$1" ]; then
+      dmg=$1
+      xcrun simctl runtime add "$dmg"
+      did "added $(basename "$dmg") (delete it to get the space back: rm \"$dmg\")"
+    else
+      local after
+      after="$(ios_runtimes)"
+      set -- "$out"/*.exportedBundle
+      if [ -z "$after" ] || { [ "$after" = "$before" ] && [ ! -e "$1" ]; }; then
+        die "xcodebuild left no .dmg in $out and installed no runtime"
+      fi
+      did "installed by xcodebuild"
+      [ ! -e "$1" ] || say "  To reclaim space, delete the exported copy in $out"
+    fi
   fi
   ios_runtimes | sed 's/^/        /'
   say "  The first boot of a simulator on a new runtime builds its shared cache: a few slow minutes."
