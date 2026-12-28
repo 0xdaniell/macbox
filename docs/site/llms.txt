@@ -1,10 +1,11 @@
 # macbox
 
-> Builds and runs iOS apps on Linux without a Mac: Expo, React Native, SwiftUI, Xcode projects. One command, `macbox run`, builds the app with Apple's SDK in a container, starts an iPhone (iOS 27.2) in 8 seconds, opens the app and prints its screen as text. Made for AI coding agents working in parallel: each checkout gets its own iPhone.
+> Builds and runs iOS apps on Linux without a Mac: Expo, React Native, SwiftUI, Xcode projects. One command, `macbox run`, builds the app with Apple's SDK in a container, starts an iPhone (iOS 27.2) in seconds, opens the app and prints its screen as text. Made for AI coding agents working in parallel: each checkout gets its own iPhone.
 
 - [README](https://github.com/0xdaniell/macbox/blob/main/README.md): what it does, measurements, requirements, limits
 - [AGENTS.md](https://github.com/0xdaniell/macbox/blob/main/AGENTS.md): installing and updating it
 - [The skill](https://github.com/0xdaniell/macbox/blob/main/skills/ios/SKILL.md): using it
+- [Benchmarks](https://github.com/0xdaniell/macbox/tree/main/bench) includes the device limits and repeatable tests.
 - [Architecture](https://github.com/0xdaniell/macbox/blob/main/docs/architecture.md): how and why, and what was tried
 
-License: PolyForm Noncommercial 1.0.0. Contributions are welcome; ask your user before you publish for them.
+The PolyForm Noncommercial 1.0.0 license applies. Ask your user before publishing for them.

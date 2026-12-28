@@ -1,0 +1,94 @@
+[
+  {
+    "storage": "disk",
+    "fps": 14.8,
+    "passed_original_targets": false,
+    "missed": 11,
+    "windows": [
+      {
+        "fps": 56.1,
+        "max_gap_ms": 54.7,
+        "io_wait_s": 0.01
+      },
+      {
+        "fps": 14.8,
+        "max_gap_ms": 2360.4,
+        "io_wait_s": 2.43
+      },
+      {
+        "fps": 4.7,
+        "max_gap_ms": 2658.1,
+        "io_wait_s": 3.63
+      }
+    ]
+  },
+  {
+    "storage": "tmpfs",
+    "fps": 51.6,
+    "passed_original_targets": false,
+    "missed": 0,
+    "windows": [
+      {
+        "fps": 57.9,
+        "max_gap_ms": 35.2,
+        "io_wait_s": 0.0
+      },
+      {
+        "fps": 51.6,
+        "max_gap_ms": 93.4,
+        "io_wait_s": 0.0
+      },
+      {
+        "fps": 45.0,
+        "max_gap_ms": 458.5,
+        "io_wait_s": 0.12
+      }
+    ]
+  },
+  {
+    "storage": "tmpfs",
+    "fps": 56.4,
+    "passed_original_targets": false,
+    "missed": 0,
+    "windows": [
+      {
+        "fps": 56.4,
+        "max_gap_ms": 127.4,
+        "io_wait_s": 0.0
+      },
+      {
+        "fps": 57.0,
+        "max_gap_ms": 65.9,
+        "io_wait_s": 0.0
+      },
+      {
+        "fps": 43.2,
+        "max_gap_ms": 1209.2,
+        "io_wait_s": 0.42
+      }
+    ]
+  },
+  {
+    "storage": "disk",
+    "fps": 21.6,
+    "passed_original_targets": false,
+    "missed": 0,
+    "windows": [
+      {
+        "fps": 54.7,
+        "max_gap_ms": 53.5,
+        "io_wait_s": 0.0
+      },
+      {
+        "fps": 21.6,
+        "max_gap_ms": 2604.1,
+        "io_wait_s": 2.42
+      },
+      {
+        "fps": 12.2,
+        "max_gap_ms": 476.9,
+        "io_wait_s": 1.95
+      }
+    ]
+  }
+]

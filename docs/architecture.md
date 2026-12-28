@@ -1,66 +1,66 @@
-# How it works, and why it is built this way
+# How macbox runs iOS on Linux
 
+```text
+checkout ── overlay ──► build container ──► shared app products ────┐
+    │                                                             ▼
+    └──── Metro ──► Unix socket ──► phone's localhost:8081 ──► iOS app
+                                                                  │
+                    host GPU ◄── Vulkan ◄── translated Metal ◄────┘
 ```
- your checkout ──(read-only layer of an overlay)──▶ dev container: Swift, SDK, CocoaPods, Swift Build ──▶ apps/<key>/X.app
-      │                                                                                                     │ read-only
-      └────────────▶ Metro container ──(socket)──▶ phone's localhost:8081                                   ▼
- macbox tap "Save" ──(docker exec)──▶ phone container: iOS 27.2's own processes ─▶ arm64→x86 translator ─▶ Vulkan ─▶ your GPU
-```
 
-**[x86Sim](https://github.com/x86sim/x86sim) does the hard part**: it runs the iOS Simulator's own arm64 programs on Linux. Darling gives them macOS's system interface, dynarmic translates their code, metal2vulkan draws their Metal work with Mesa. It also carries the open toolchain that builds the apps. macbox makes that into something many agents can share on one machine without thinking about it.
+[x86Sim](https://github.com/x86sim/x86sim) runs Apple's arm64 Simulator programs on an x86-64 Linux host. Darling supplies the Darwin system interface, dynarmic translates code and metal2vulkan submits graphics work to Vulkan. macbox manages installation, builds, phone isolation, resource limits and the command-line workflow. The [benchmark guide](../bench/README.md) describes what was measured.
 
-## A phone is a container from an image
+## Migrating from the VM
 
-`macbox setup` boots an iPhone once and saves it as the image `macbox:phone`. Each phone is `docker run --rm` of it.
+This is a breaking change. The QEMU guest, Reims display, remote build scripts, simulator pool, SSH workflow and Mac desktop commands are gone. The new installer does not migrate or delete an existing VM. Keep that installation and its disks separate if you depend on macOS. Use a fresh checkout and a separate `MACBOX_HOME` for this edition. Avoid pointing either installer at the other's files.
 
-- **Fast.** A first boot takes 85 seconds, because iOS builds its databases. From the image, 8.
-- **Small on disk.** x86Sim, Apple's runtime and the translated code are mounted read-only and shared. A phone's own disk use is what it changes.
-- **Isolated.** Its own processes, files, network and `localhost`. No capabilities, no privilege gain, no root.
-- **Nothing to repair.** Erasing a phone, recovering from a crash and cleaning up are one action: the container goes, a new one starts. `macbox save` commits a phone as another image.
-
-## No daemon
-
-Pools, leases and idle timers usually live in a service, which then has to be installed, watched and repaired. Here each container runs `image/supervise.py` (150 lines) and ends *itself*:
-
-- after 30 minutes without a command;
-- when the machine runs short of memory and it is the phone used longest ago. Short means less than 4 GB available, or everything stalled on memory 15% of the time: with 17 phones the kernel still called 7 GB "available" while it was already thrashing. Below 2 GB every phone goes;
-- Metro, a minute after the last phone that loads from it.
-
-They share one folder, `net/`, where a phone's last use is a file's time. A new phone is admitted only when its memory and a reserve of 6 GB are free and nothing is stalled, counting those still booting. The kernel kills phones before anything else on the machine (`oom_score_adj` 1000).
-
-## Builds
-
-- The checkout is the lower layer of an overlay mount, so a build sees every file and writes none of its own there: no `ios/`, no `Pods`, no `build` in your git status.
-- It is mounted at a path that depends on the project only. All worktrees of a project therefore share one compiler cache.
-- Two things survive a build: what the compiler made, and what installing the pods left in `Pods` *and* in `node_modules` (some libraries download binaries there), as long as the lock files are the same. Everything else is thrown away, so a build never sees yesterday's files.
-- C, C++ and Objective-C go through one ccache of all projects. `expo prebuild` writes every native file anew, with new dates; without the cache each native change compiled all of React Native's libraries again.
-- The finished app is kept under Expo's fingerprint of its native code. A debug app loads its JavaScript from Metro, so one build serves every later edit, worktree and agent until native code changes.
-- Two projects build at the same time; a third, and the same project, waits its turn. A build is held to 16 GB and yields the CPU to phones.
-- The last used 6 GB of finished apps, 24 GB of build folders and 8 GB of ccache stay. `macbox gc --all` drops them too.
-
-**Two adjustments for what containers and old apps lack.** Swift Build's driver starts it through bubblewrap, only to have `/bin/sh` be bash; the image has that, so a stand-in runs the command and the container needs no privileges. And iOS 27 stops an app at launch that was built with its SDK and lacks the scene life cycle, which is every Expo below 58. Those are marked as built with iOS 26's SDK (`image/sdkstamp.py`), as if Xcode 26 had built them.
-
-## Network
-
-Two agents' Metro servers cannot both have port 8081 of a machine, but each phone has a `localhost` of its own. Metro runs in a container and offers a Unix socket in `net/`; the phone's supervisor connects its own port 8081 to it. `macbox port N` does the same for a server of yours. No port of the machine is opened, except on its loopback by `macbox view`.
-
-## What was turned off
-
-iOS starts about 110 services. 37 more than x86Sim's lean preset already drops are left out: wallpaper posters, Wallet, Health, Screen Time, watch pairing, Shazam, translation and the like. That is 280 MB a phone. The list is `DROP` in `macbox`. Kept, because apps use them: location, maps, contacts, calendar, photos, push, media, StoreKit, sharing, Files. `--slim` drops those as well, for another 200 MB.
-
-## Tried and not used
-
-| Idea | Result |
+| Previous task | Current path |
 |---|---|
-| A macOS VM (macbox until December 2026) | 98 GB of disk and 20 GB of memory before the first simulator. Gone |
-| Several phones in one container | They share `localhost`, one bad phone takes the others along, and an idle one cannot be ended alone |
-| x86Sim's pool with copied phones | A copy is 560 MB and needs a file system with reflinks; an image layer is neither |
-| Freezing idle phones | Saves CPU, which idle phones hardly use (0.1 to 0.2 cores), and no memory |
-| Copying GPU buffers instead of sharing them | 250 MB more for each phone |
-| Drawing at 2x | Faster, and wrong: agents judge pixels |
+| Boot a Mac and reserve an iOS device | `macbox run` in the app directory or `macbox up` |
+| Sync a checkout and invoke Xcode | `macbox build` for an arm64 Simulator app |
+| Install, launch, inspect and tap | `macbox run`, `see`, `tap`, `expect`, `shot`, `record` |
+| Interactive display | `macbox view` on host loopback while the phone lives |
+| Forward Metro and a backend | Automatic Metro for debug JS projects, `macbox port N` for a backend |
+| Execute a test bundle | `macbox test` for supported Xcode projects and Swift packages |
+| Device signing, Xcode UI, macOS-only scripts or a Mac app | Separate Mac or appropriate build service |
 
-## Limits
+To roll back the software, stop your phones, restore the old command link and return to the [last VM tree](https://github.com/0xdaniell/macbox/tree/f5897f154f41bd26e737f967308780934aa01f2f). Git cannot recover deleted VM disks. The historical VM used about 98 GB of disk and 20 GB of RAM before starting a phone. We have no paired performance test against the old VM with the same runtime and instrumentation.
 
-**Fundamental on this approach**: macOS apps don't run. Nothing that needs Apple's servers to trust the device works (push from APNs, iCloud, Apple Pay, App Store purchases). There is no camera or radio, and speed says nothing about a real iPhone.
+## A phone is a disposable container
 
-**Of this implementation, for now**: iOS 27.2 on an iPhone 17 Pro is the only device `setup` makes (x86Sim has more). Every phone holds its own copy of memory that is mostly the same in all of them. Same-page merging could win part of that back, see `macbox doctor`; its effect is not measured yet. AMD GPUs, rootful Docker and Podman are untested.
+During setup, macbox boots an iPhone 17 Pro and commits its initialized filesystem as `macbox:phone`. Each later phone starts from that image. The runtime, toolkit, test frameworks and translated code are shared read-only. Each phone gets a writable layer, private processes and its own network namespace. The frame ring lives on tmpfs to avoid disk writeback stalls.
+
+The container runs as an ordinary user without Linux capabilities. The seccomp profile allows the personality setting required for sharing translated code. A low host inotify limit disables creating watchers inside phones and build containers. On the measured machine a single phone could consume about 70 of 128 instances available to the user. This may affect apps that watch files. Metro runs separately.
+
+The default profile skips additional background services listed in `DROP` in [macbox](../macbox), including wallpaper, Wallet and watch-related services. `--slim` drops more. Apps needing omitted services may behave differently. Saved phones created with `macbox save NAME` are persistent Docker images that can contain signed-in app data. Remove them explicitly with `macbox save --delete NAME`.
+
+## Admission and recovery
+
+A host lock serializes admission, including two simultaneous requests for the same phone. The caller waits until the supervisor sees a home screen with icons. Each starting phone counts as 2000 MiB in addition to a 6144 MiB host reserve. A full memory stall average above 5% over 10 seconds also stops admission. A phone has a 4 GiB memory cap and an elevated OOM score. These safeguards reduce risk. Several heavy apps and builds can still exhaust a shared host.
+
+[The supervisor](../image/supervise.py) checks for inactivity and pressure every second. The least recently used live phone exits when available memory drops below 4096 MiB or sustained full memory stalls reach 15%. Below 2048 MiB all phones can exit. Idle phones exit after 30 minutes by default. The next command can report the recorded reason.
+
+The host keeps `net/` private. Its `shared/` subdirectory is mounted as `/net` and must be listable by the unprivileged supervisor, which compares heartbeat and last-use timestamps. No host daemon or lease database is required. A container exiting releases the writable layer.
+
+## Builds and reuse
+
+1. The toolchain runs in rootless Docker. The Xcode archive supplies the SDK and test libraries. Setup records a digest of the archive and x86Sim version after installation. Identical files in the SDK copies are hard-linked.
+2. The project appears at a stable path over an overlay. Generated iOS projects, Pods and compiler output stay outside the checkout. Installing missing JS dependencies and running Metro can write to the checkout. Run only projects you trust.
+3. Worktrees of one project reuse compilation artifacts. Pod and dependency outputs are invalidated when the package manifests, locks or patches change. C, C++ and Objective-C use ccache. Swift uses the build system's incremental outputs.
+4. Expo debug builds use the native fingerprint, so JS-only edits can reuse an app. Other builds use a conservative file-state key including size, modification and change timestamps. Tests cache the test product, including a hosted test manifest when present. Hosted tests invalidate the installed-app record.
+5. Two builds can run in parallel, with a 16 GiB cap per build. Same-project builds of a given kind serialize. A shared lock protects products during use. Setup and explicit garbage collection require exclusive access.
+
+For older Expo apps lacking a scene lifecycle, iOS 27's launch checks caused a failure. [The build script](../image/build.sh) marks the copied Simulator executable of Expo versions below 58 as built with SDK 26.0 by editing its LC_BUILD_VERSION SDK field. This compatibility adjustment changes runtime behavior and has no place in a distribution build. The source project remains unchanged. The Swift Build wrapper runs commands directly inside the container because the image already supplies Bash as its shell.
+
+## Disk and networking
+
+The cache sweep retains recent build directories up to 24 GiB and finished applications up to 6 GiB. One oversized newest app can survive so it can be installed. ccache has an 8 GB target. npm, CocoaPods, SwiftPM and inactive Metro caches each get a 2 GiB threshold, checked at most once per hour after use. The thresholds apply during cleanup. A build in progress can temporarily exceed them. A partial build without a size record is measured on the next sweep. Files owned by container-only users are measured inside a rootless container. `macbox gc --all` also discards reusable build and compiler caches when idle. It preserves the SDK, runtime, Xcode archive, worktree dependencies and saved phones.
+
+Each checkout has one Metro server in a separate container. Its socket is forwarded to port 8081 inside each participating phone. It exits about a minute after the last phone stops using it. The host only opens a loopback listener for the optional viewer. These containers share a user's cache, application products and socket directory. They are intended for cooperating agents of one user. Do not rely on them for isolation between mutually untrusted tenants.
+
+## Alternatives and limits
+
+- We retained a pre-initialized image and read-only shared files. Putting multiple phones in one container shares loopback and couples failure and teardown. Freezing idle processes leaves memory allocated.
+- The original screenshot analyzer processed whole PNGs. On identical synthetic 1206 × 2622 frames, the Python pipeline took 1033 ms, a [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) filter prototype 34.4 ms and C 30.5 ms, averaging two timed passes. A second filter fixture checked output equality. These are offline results. The current benchmark reads a small counter directly from the frame ring and avoids decoding screenshots in the measurement loop.
+- [Hao](https://github.com/lythka/hao-patcher), [Reims Golden Gate](https://github.com/tqmane/reims-golden-gate) and [Intel Hao Xcode](https://github.com/tarekwasfy01/Intel-Hao-Xcode27---Xcode-27-on-Intel-MacOS-26) address different parts of running macOS or Xcode on Intel. We did not reproduce a working macOS 27 desktop or Xcode 27 GUI on this machine.
+- A mirrored-buffer Metal compute self-test failed on this Intel GPU. Imported buffers worked for the tested applications. This leaves graphics correctness beyond the tested paths open. Neither GPU memory deduplication nor kernel same-page merging has a measured benefit here.

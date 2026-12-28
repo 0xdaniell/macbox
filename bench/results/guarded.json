@@ -1,0 +1,164 @@
+{
+ "slim": false,
+ "rows": [
+  {
+   "phones": 1,
+   "idle_cpu_cores": 0.13,
+   "correct": 1,
+   "work_median_s": 5.9,
+   "work_max_s": 5.9,
+   "wrong": [],
+   "memory_median_mb": 1767,
+   "available_mb": 22222,
+   "load": 10.9,
+   "scroll": {
+    "measured": 1,
+    "errors": [],
+    "fps": 51.0,
+    "p95_ms": 33.4,
+    "tap_p50_ms": 50,
+    "fps_min": 51.0,
+    "taps_missed": 0,
+    "taps": 10,
+    "gpu": 0.59,
+    "cpu_cores": 1.0
+   },
+   "took_s": 53,
+   "boot_s": [
+    4.7
+   ]
+  },
+  {
+   "phones": 2,
+   "idle_cpu_cores": 0.21,
+   "correct": 2,
+   "work_median_s": 5.8,
+   "work_max_s": 5.8,
+   "wrong": [],
+   "memory_median_mb": 1972,
+   "available_mb": 21321,
+   "load": 8.8,
+   "scroll": {
+    "measured": 2,
+    "errors": [],
+    "fps": 59.8,
+    "p95_ms": 17.6,
+    "tap_p50_ms": 47.5,
+    "fps_min": 59.8,
+    "taps_missed": 0,
+    "taps": 20,
+    "gpu": 0.68,
+    "cpu_cores": 2.0
+   },
+   "took_s": 51,
+   "boot_s": [
+    7.0
+   ]
+  },
+  {
+   "phones": 4,
+   "idle_cpu_cores": 0.41,
+   "correct": 4,
+   "work_median_s": 6.8,
+   "work_max_s": 7.1,
+   "wrong": [],
+   "memory_median_mb": 1989,
+   "available_mb": 17496,
+   "load": 15.9,
+   "scroll": {
+    "measured": 4,
+    "errors": [],
+    "fps": 53.2,
+    "p95_ms": 27.1,
+    "tap_p50_ms": 61.5,
+    "fps_min": 52.5,
+    "taps_missed": 0,
+    "taps": 40,
+    "gpu": 1.0,
+    "cpu_cores": 4.8
+   },
+   "took_s": 53,
+   "boot_s": [
+    5.0,
+    6.8
+   ]
+  },
+  {
+   "phones": 8,
+   "idle_cpu_cores": 0.84,
+   "correct": 8,
+   "work_median_s": 8.1,
+   "work_max_s": 8.6,
+   "wrong": [],
+   "memory_median_mb": 1884,
+   "available_mb": 11750,
+   "load": 19.2,
+   "scroll": {
+    "measured": 8,
+    "errors": [],
+    "fps": 33.0,
+    "p95_ms": 43.3,
+    "tap_p50_ms": 112.5,
+    "fps_min": 28.0,
+    "taps_missed": 1,
+    "taps": 80,
+    "gpu": 1.27,
+    "cpu_cores": 8.6,
+    "soak": [
+     {
+      "fps": 27.0,
+      "memory_mb": 2058
+     },
+     {
+      "fps": 28.2,
+      "memory_mb": 2061
+     },
+     {
+      "fps": 37.7,
+      "memory_mb": 2066
+     }
+    ]
+   },
+   "took_s": 161,
+   "boot_s": [
+    5.0,
+    7.2,
+    5.2,
+    5.3
+   ]
+  },
+  {
+   "phones": 10,
+   "idle_cpu_cores": 0.77,
+   "correct": 10,
+   "work_median_s": 9.2,
+   "work_max_s": 10.2,
+   "wrong": [],
+   "memory_median_mb": 2074,
+   "available_mb": 11445,
+   "load": 19.4,
+   "took_s": 26,
+   "boot_s": [
+    9.5,
+    6.5
+   ]
+  },
+  {
+   "phones": 12,
+   "idle_cpu_cores": 0.82,
+   "correct": 12,
+   "work_median_s": 11.9,
+   "work_max_s": 12.6,
+   "wrong": [],
+   "memory_median_mb": 2077,
+   "available_mb": 8045,
+   "load": 27.2,
+   "took_s": 29,
+   "boot_s": [
+    6.6,
+    6.1
+   ]
+  }
+ ],
+ "limit": null
+}

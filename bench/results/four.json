@@ -1,0 +1,141 @@
+{
+ "slim": false,
+ "rows": [
+  {
+   "phones": 4,
+   "idle_cpu_cores": 0.5,
+   "correct": 4,
+   "work_median_s": 7.5,
+   "work_max_s": 8.1,
+   "wrong": [],
+   "memory_median_mb": 1704,
+   "available_mb": 17416,
+   "load": 19.6,
+   "writable_median_mb": 114.7,
+   "scroll": {
+    "measured": 4,
+    "errors": [],
+    "fps": 48.1,
+    "p95_ms": 28.4,
+    "tap_p50_ms": 69.0,
+    "tap_p95_ms": 86.5,
+    "gpu_resident_mb": 235.0,
+    "fps_min": 45.9,
+    "taps_missed": 0,
+    "taps": 40,
+    "gpu": 0.95,
+    "cpu_cores": 5.8,
+    "soak": [
+     {
+      "fps": 47.6,
+      "memory_mb": 2053
+     },
+     {
+      "fps": 51.2,
+      "memory_mb": 2049
+     },
+     {
+      "fps": 51.7,
+      "memory_mb": 2057
+     },
+     {
+      "fps": 51.6,
+      "memory_mb": 2054
+     },
+     {
+      "fps": 50.9,
+      "memory_mb": 2046
+     },
+     {
+      "fps": 50.8,
+      "memory_mb": 2050
+     },
+     {
+      "fps": 51.2,
+      "memory_mb": 2049
+     },
+     {
+      "fps": 51.8,
+      "memory_mb": 2050
+     },
+     {
+      "fps": 49.8,
+      "memory_mb": 2046
+     },
+     {
+      "fps": 48.2,
+      "memory_mb": 2059
+     },
+     {
+      "fps": 52.6,
+      "memory_mb": 2057
+     },
+     {
+      "fps": 52.5,
+      "memory_mb": 2059
+     },
+     {
+      "fps": 52.7,
+      "memory_mb": 2058
+     },
+     {
+      "fps": 52.6,
+      "memory_mb": 2074
+     },
+     {
+      "fps": 52.4,
+      "memory_mb": 2076
+     },
+     {
+      "fps": 53.0,
+      "memory_mb": 2066
+     },
+     {
+      "fps": 52.7,
+      "memory_mb": 2066
+     },
+     {
+      "fps": 52.2,
+      "memory_mb": 2064
+     },
+     {
+      "fps": 51.1,
+      "memory_mb": 2059
+     },
+     {
+      "fps": 51.6,
+      "memory_mb": 2060
+     },
+     {
+      "fps": 50.0,
+      "memory_mb": 2052
+     },
+     {
+      "fps": 51.0,
+      "memory_mb": 2061
+     },
+     {
+      "fps": 49.8,
+      "memory_mb": 2062
+     },
+     {
+      "fps": 50.9,
+      "memory_mb": 2058
+     },
+     {
+      "fps": 50.0,
+      "memory_mb": 2058
+     }
+    ]
+   },
+   "took_s": 365,
+   "boot_s": [
+    6.8,
+    8.4,
+    8.7,
+    6.8
+   ]
+  }
+ ],
+ "limit": null
+}

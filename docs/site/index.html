@@ -9,7 +9,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <meta property="og:title" content="macbox: iOS apps on Linux">
 <meta property="og:description" content="One command builds your app and gives your agent an iPhone with it. No Mac.">
-<meta property="og:image" content="https://0xdaniell.github.io/macbox/hero.jpg">
+<meta property="og:image" content="https://0xdaniell.github.io/macbox/tally.png">
 <meta name="twitter:card" content="summary_large_image">
 <style>
 :root { color-scheme: light dark; --ink: light-dark(#17181a, #f2f2f0); --soft: light-dark(#5d6066, #a4a7ad); --paper: light-dark(#fff, #101113); --box: light-dark(#f4f4f2, #1b1d20) }
@@ -20,20 +20,22 @@ h1 { font-size: clamp(2.4rem, 7vw, 4.5rem); line-height: 1.02; letter-spacing: -
 h2 { font-size: 1.5rem; letter-spacing: -.015em; margin: 3.5rem 0 .75rem }
 p { max-width: 40rem; margin: 0 0 1rem; color: var(--soft); text-wrap: pretty }
 a { color: inherit; text-underline-offset: .2em }
-img { width: 100%; height: auto; margin: 2rem 0 0; border-radius: 1rem }
+img { float: right; width: min(24%, 15rem); height: auto; margin: 0 0 2rem 2rem; border-radius: 1.5rem; box-shadow: 0 0 0 1px var(--box) }
+@media (max-width: 42rem) { img { float: none; display: block; width: 10rem; margin: 0 auto 2rem } }
 pre { background: var(--box); padding: 1rem 1.25rem; border-radius: .75rem; overflow-x: auto; white-space: pre-wrap; font: .9375rem/1.6 ui-monospace, monospace; max-width: 48rem }
 </style>
 </head>
 <body>
 <main>
+<img src="tally.png" width="1206" height="2622" alt="The SwiftUI starter app on the iOS 27.2 simulator after one tap">
 <h1>iOS apps on Linux.</h1>
 <p>macbox builds your app and gives your coding agent an iPhone with it on. The agent taps, reads the screen, records, tests, and fixes what it finds. No Mac.</p>
 <pre>cd my-app && macbox run</pre>
-<img src="hero.jpg" width="1600" height="900" alt="Four iPhones on one Linux machine, each running a different app">
+<p>Four iPhones scrolled at a median 52.7 fps each on one Intel PC. At eight, the median fell to 31.1 fps. See the <a href="https://github.com/0xdaniell/macbox/tree/main/bench">full results and limits</a>.</p>
 <h2>Set it up</h2>
-<p>Paste this into Claude Code, Codex or any other agent:</p>
+<p>Give your agent the setup instructions.</p>
 <pre>Set up macbox on this machine: https://github.com/0xdaniell/macbox. Follow its AGENTS.md and ask me before changing the host.</pre>
-<p>You need Linux on x86-64, an Intel GPU, 16 GB of memory, Docker, and Xcode's free download from Apple. It takes about an hour, mostly downloads.</p>
+<p>You need Linux on x86-64, an Intel GPU, 16 GiB of memory or more, an SSD, rootless Docker and Apple's Xcode download. It takes about an hour, mostly downloads.</p>
 <p><a href="https://github.com/0xdaniell/macbox">Everything else is on GitHub</a>. Free for noncommercial use.</p>
 </main>
 </body>

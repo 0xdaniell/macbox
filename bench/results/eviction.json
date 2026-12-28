@@ -1,0 +1,9 @@
+{
+  "phones_started": 8,
+  "soak_requested_s": 300,
+  "completed": false,
+  "phone_end_reason": "the host ran short of memory (9678 MB left, 16% of the time stalled)",
+  "runner_exit_code": 143,
+  "phones_cleaned_up_manually": 7,
+  "measurement": null
+}

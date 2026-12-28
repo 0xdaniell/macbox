@@ -1,0 +1,14 @@
+{"cli": "base", "cmd": "test", "seconds": 13.793, "build": true}
+{"cli": "now", "cmd": "test", "seconds": 13.264, "build": true}
+{"cli": "base", "cmd": "ls", "seconds": 2.116, "build": false}
+{"cli": "now", "cmd": "ls", "seconds": 0.233, "build": false}
+{"cli": "now", "cmd": "ls", "seconds": 0.231, "build": false}
+{"cli": "base", "cmd": "ls", "seconds": 1.551, "build": false}
+{"cli": "now", "cmd": "ls", "seconds": 0.225, "build": false}
+{"cli": "base", "cmd": "ls", "seconds": 1.769, "build": false}
+{"cli": "base", "cmd": "ls", "seconds": 2.017, "build": false}
+{"cli": "now", "cmd": "ls", "seconds": 0.225, "build": false}
+{"cli": "now", "cmd": "test", "seconds": 7.907, "build": false}
+{"cli": "base", "cmd": "test", "seconds": 8.105, "build": true}
+{"cli": "base", "cmd": "test", "seconds": 8.492, "build": true}
+{"cli": "now", "cmd": "test", "seconds": 6.944, "build": false}

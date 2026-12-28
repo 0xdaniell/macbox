@@ -1,0 +1,152 @@
+{
+  "mode": "debug, warm compiler caches, forced native build",
+  "projects": [
+    {
+      "expo": 58,
+      "rn": "0.88.1",
+      "project": 0,
+      "seconds": 70.9,
+      "native_s": 54,
+      "status": 0,
+      "front": true,
+      "content": 37,
+      "loading": false
+    },
+    {
+      "expo": 57,
+      "rn": "0.86.3",
+      "project": 1,
+      "seconds": 83.6,
+      "native_s": 61,
+      "status": 0,
+      "front": true,
+      "content": 5,
+      "loading": false
+    }
+  ],
+  "parallel": {
+    "together_s": 84.7,
+    "dev_peak": 2,
+    "min_host_available_mib": 25858
+  },
+  "cached_launch": {
+    "cached_launch_s": 12.66,
+    "initial": true
+  },
+  "edits": [
+    {
+      "edit": 0,
+      "accessibility_ms": 1347,
+      "exact_label": true
+    },
+    {
+      "edit": 1,
+      "accessibility_ms": 1220,
+      "exact_label": true
+    },
+    {
+      "edit": 2,
+      "accessibility_ms": 1280,
+      "exact_label": true
+    },
+    {
+      "edit": 3,
+      "accessibility_ms": 1279,
+      "exact_label": true
+    },
+    {
+      "edit": 4,
+      "accessibility_ms": 1229,
+      "exact_label": true
+    },
+    {
+      "edit": 5,
+      "accessibility_ms": 1274,
+      "exact_label": true
+    },
+    {
+      "edit": 6,
+      "accessibility_ms": 1290,
+      "exact_label": true
+    },
+    {
+      "edit": 7,
+      "accessibility_ms": 1299,
+      "exact_label": true
+    }
+  ],
+  "repeat_cached_launch": {
+    "cached_launch_s": 19.3,
+    "initial": true
+  },
+  "paired_edits": [
+    {
+      "edit": 0,
+      "cmd": "wait-for",
+      "accessibility_ms": 1252,
+      "exact_label": true
+    },
+    {
+      "edit": 1,
+      "cmd": "expect",
+      "accessibility_ms": 1120,
+      "exact_label": true
+    },
+    {
+      "edit": 2,
+      "cmd": "expect",
+      "accessibility_ms": 1142,
+      "exact_label": true
+    },
+    {
+      "edit": 3,
+      "cmd": "wait-for",
+      "accessibility_ms": 1239,
+      "exact_label": true
+    },
+    {
+      "edit": 4,
+      "cmd": "expect",
+      "accessibility_ms": 1122,
+      "exact_label": true
+    },
+    {
+      "edit": 5,
+      "cmd": "wait-for",
+      "accessibility_ms": 1257,
+      "exact_label": true
+    },
+    {
+      "edit": 6,
+      "cmd": "wait-for",
+      "accessibility_ms": 1294,
+      "exact_label": true
+    },
+    {
+      "edit": 7,
+      "cmd": "expect",
+      "accessibility_ms": 1134,
+      "exact_label": true
+    }
+  ],
+  "native_tab_exact_check": [
+    {
+      "automatic": false,
+      "waited_s": 20.41
+    },
+    {
+      "relaunch": true,
+      "waited_s": 5.81
+    }
+  ],
+  "native_tab_substring_false_positive": [
+    {
+      "automatic": false,
+      "waited_s": 0.47
+    },
+    {
+      "relaunch": true,
+      "waited_s": 4.32
+    }
+  ]
+}
