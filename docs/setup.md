@@ -11,7 +11,14 @@ point: it shows which steps are done and prints the next one.
 - **The GPU:** you need its render node (`/dev/dri/renderD128` on most machines with one GPU) and
   the right to open it: `sudo usermod -aG render $USER`. With more than one GPU, pick the node in
   the config (`MACBOX_RENDER_NODE`); `/sys/class/drm/renderD*/device/vendor` says whose each is
-  (0x8086 Intel, 0x1002 AMD). An AMD GPU also needs `/dev/udmabuf` (often the `kvm` group).
+  (0x8086 Intel, 0x1002 AMD, 0x10de NVIDIA). An AMD GPU also needs `/dev/udmabuf` (often the `kvm` group).
+- **NVIDIA (experimental):** For the `nvidia` kernel driver, use Docker with
+  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+  configured on the host. Check that `nvidia-smi` works and select the GPU's render node.
+  macbox requests just that GPU by UUID and uses the host's Vulkan driver inside the container.
+  Keep `MACBOX_COHERENT=auto` (off on NVIDIA). Forcing it on caused long stamp waits in
+  [one RTX 5060 Ti report](https://github.com/0xdaniell/macbox/issues/33). Other models and
+  Podman with this driver are unverified.
 - **vm.max_map_count:** Reims maps guest memory in many small views, so the default 65530 is far
   too low: `echo vm.max_map_count=2097152 | sudo tee /etc/sysctl.d/60-macbox.conf && sudo sysctl --system`.
 - **Docker:** rootless Docker works well and is what macbox was built on. Podman should work too

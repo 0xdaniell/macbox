@@ -35,7 +35,8 @@ running Nimbus, a weather app, beside its website in Safari.</sub>
 
 - Linux on an x86-64 CPU with KVM and AVX2
 - A GPU with Mesa's Vulkan driver: Intel (measured on an Arrow Lake iGPU) or AMD (supported by
-  Reims, untested here)
+  Reims, untested here). [NVIDIA support](docs/setup.md#1-the-host) is experimental and needs
+  Docker with NVIDIA Container Toolkit.
 - 16 GB of RAM or more, and about 150 GB free on an SSD
 - Docker (rootless is fine) or Podman
 

@@ -46,7 +46,35 @@ cenv() {  # the environment every container process gets
   return 0
 }
 in_c() { local e; mapfile -t e < <(cenv); $DOCKER exec "${e[@]}" "$C" "$@"; }
-ctl() { in_c bash -c '. "$HOME/.cargo/env"; exec reims-ctl "$@"' reims-ctl "$@"; }
+ctl() {
+  # Resolve the toolkit's mounted Vulkan manifest in the container. Keep it out of vm.toml.
+  in_c bash -ec '
+    . "$HOME/.cargo/env"
+    if [ "${MACBOX_NVIDIA:-}" = 1 ] && [[ $1 == create || $1 == start ]]; then
+      unset VK_DRIVER_FILES
+      for icd in /{etc,usr/share}/vulkan/icd.d/nvidia_icd{,.x86_64}.json; do
+        [ -r "$icd" ] || continue
+        export VK_DRIVER_FILES="$icd"
+        break
+      done
+      if [ -z "${VK_DRIVER_FILES:-}" ]; then
+        echo "No NVIDIA Vulkan manifest in the container. Check NVIDIA Container Toolkit graphics support and recreate the container." >&2
+        exit 1
+      fi
+    fi
+    exec reims-ctl "$@"
+  ' reims-ctl "$@"
+}
+render_device="/sys/class/drm/${MACBOX_RENDER_NODE##*/}/device"
+uses_nvidia() { [[ $(readlink "$render_device/driver") == */nvidia ]]; }
+nvidia_uuid() {
+  # Match the render node, including on a multi-GPU host. Docker accepts GPU UUIDs.
+  local pci uuid
+  pci=$(basename "$(readlink -f "$render_device")")
+  uuid=$(nvidia-smi --id="$pci" --query-gpu=uuid --format=csv,noheader 2>/dev/null) || return 1
+  [[ $uuid =~ ^GPU-[[:xdigit:]-]+$ ]] || return 1
+  echo "$uuid"
+}
 host_wayland() {  # the invoking user's own Wayland socket, for `view local`
   local d="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" w="${WAYLAND_DISPLAY:-}"
   [ -n "$w" ] || return 1
@@ -96,6 +124,11 @@ container_start() {
   if [ "$(view)" = local ] || [ "$MACBOX_VIEW_SWITCH" = on ]; then
     if wl=$(host_wayland); then vol=(-v "$wl:/tmp/host-wayland/wayland-0")
     elif [ "$(view)" = local ]; then warn "view local, but this shell has no Wayland session (WAYLAND_DISPLAY): the window goes to the browser stream"; fi
+  fi
+  if uses_nvidia; then
+    local uuid
+    uuid=$(nvidia_uuid) || die "nvidia-smi could not identify $MACBOX_RENDER_NODE. Check the host driver and MACBOX_RENDER_NODE."
+    dev+=(--gpus "device=$uuid" -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,display,video -e MACBOX_NVIDIA=1)
   fi
   # seccomp/AppArmor unconfined: passt, the VM's network, needs a user namespace.
   $DOCKER run -d --name "$C" --init "${e[@]}" \
@@ -350,7 +383,14 @@ cmd_doctor() {
       0x8086) name="Intel"; gpu_is_arl && name="Intel Arrow Lake (the GPU macbox is measured on)" ;;
       0x1002) name="AMD (Reims supports it; macbox is untested there)"
               { [ -r /dev/udmabuf ] && [ -w /dev/udmabuf ]; } || warnf "/dev/udmabuf isn't usable by you: AMD needs it (often the kvm group)" ;;
-      0x10de) name="NVIDIA (Reims supports it; macbox's image has no NVIDIA Vulkan driver yet)" ;;
+      0x10de)
+        name="NVIDIA"
+        if uses_nvidia; then
+          nvidia_uuid >/dev/null || fail "nvidia-smi cannot identify $MACBOX_RENDER_NODE"
+          warnf "experimental NVIDIA support requires Docker configured with NVIDIA Container Toolkit"
+        else
+          warnf "the selected render node does not use the nvidia kernel driver"
+        fi ;;
       *) name="vendor $vendor" ;;
     esac
     ok "GPU $MACBOX_RENDER_NODE: $name"

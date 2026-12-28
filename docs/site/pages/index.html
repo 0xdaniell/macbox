@@ -37,11 +37,11 @@ description: macbox runs macOS, Xcode and iOS Simulators on your Linux machine w
       <h3>You'll need</h3>
       <ul class="checks">
         <li>Linux on an x86-64 CPU with KVM and AVX2</li>
-        <li>An Intel or AMD GPU with Mesa's Vulkan driver</li>
+        <li>An Intel or AMD GPU with Mesa's Vulkan driver, or NVIDIA with NVIDIA Container Toolkit (experimental)</li>
         <li>16 GB of RAM and about 150 GB free on an SSD</li>
         <li>Docker (rootless is fine) or Podman</li>
       </ul>
-      <p class="note">macbox runs macOS 26 and iOS 26 simulators: the last versions Apple makes for Intel. NVIDIA isn't packaged yet, and AMD is supported upstream but untested here.</p>
+      <p class="note">macbox runs macOS 26 and iOS 26 simulators: the last versions Apple makes for Intel. The NVIDIA setup needs Docker. AMD is supported upstream but untested here.</p>
     </div>
     <details class="more">
       <summary>Or do it yourself</summary>
