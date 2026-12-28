@@ -19,6 +19,7 @@ with `REIMS_VGPU_STATS=1`, a line of frame statistics a second), `./macbox logs 
 |---|---|
 | `the image macbox:run isn't built` | `./macbox build` |
 | QEMU exits at once, `vm.max_map_count` in the log | raise it (docs/setup.md, step 1). Reims needs about 64 mappings per MiB of guest RAM |
+| `macbox logs qemu` shows Vulkan `device lost` or `device has been lost` | Try `MACBOX_GPU_TUNING=off` in the config and restart the VM. On Intel Meteor Lake `8086:7d55`, `auto` already skips tuning with `xe`. The reporter saw no further device loss on `i915` with tuning enabled ([#29](https://github.com/0xdaniell/macbox/issues/29)). |
 | `Could not access KVM kernel module` / permission denied on `/dev/kvm` or the render node | your user's groups (`kvm`, `render`); log in again after `usermod` |
 | AMD: a warning about `/dev/udmabuf` | the same: its group, often `kvm` |
 | `docker: Error ... seccomp` or passt fails | the container needs `--security-opt seccomp=unconfined`; some hardened Docker setups forbid it |

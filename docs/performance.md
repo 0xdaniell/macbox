@@ -152,7 +152,9 @@ How they were measured:
 
 ## GPU tuning switches
 
-With the macbox build (`MACBOX_GPU_TUNING=auto`, the default), `macbox up` sets:
+With the macbox build (`MACBOX_GPU_TUNING=auto`, the default), `macbox up` enables the following
+tuning except on [Intel 7d55 with xe](https://github.com/0xdaniell/macbox/issues/29), where
+it has caused Vulkan device loss at startup.
 
 | | |
 |---|---|

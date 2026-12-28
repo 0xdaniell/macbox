@@ -28,10 +28,15 @@ W, H = int(os.environ.get("VM_W", _res()[0])), int(os.environ.get("VM_H", _res()
 
 class QMP:
     def __init__(self):
-        for _ in range(50):
+        for attempt in range(50):
+            self.s = socket.socket(socket.AF_UNIX)
             try:
-                self.s = socket.socket(socket.AF_UNIX); self.s.connect(SOCK); break
-            except OSError:
+                self.s.connect(SOCK)
+                break
+            except OSError as exc:
+                self.s.close()
+                if attempt == 49 or not isinstance(exc, (FileNotFoundError, ConnectionRefusedError)):
+                    raise SystemExit(f"Cannot connect to QEMU ({exc}). Check 'macbox status' and 'macbox logs qemu'.")
                 time.sleep(0.1)
         self.f = self.s.makefile("rw")
         json.loads(self.f.readline())
