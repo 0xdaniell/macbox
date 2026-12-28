@@ -110,16 +110,23 @@ guest() { ssh -o ConnectTimeout=10 "$MACBOX_SSH_HOST" "$@"; }
 # host_rt_in_place renders guest-RAM textures (the desktop's framebuffer, the simulator's screen)
 # in place; M2V_ARL_FACTS are driver facts measured on Intel's Arrow Lake iGPU only.
 ARL_FACTS="InterlockOrdersDraws,ShadowCopyBackDispatchFaster,ShadowCopyInDispatchFaster,RowCopiesDispatchFaster,SampledDepthKeepsHiZ,MultisampledDepthFasterOutOfGeneral,SampledFetchRecoversCodes,RobustIndexFetchReadsZero,FirstSparseResourceWaitsForQueues,InterlockedPassSplitNoSlower,CompressedImagesHideAliasedWrites"
-gpu_is_arl() {  # Intel Arrow Lake (Core Ultra 200S/HX/H graphics): PCI device 0x7d67, 0x7dd1, 0x7d41, 0x7d51, 0x7d45
+GPU_SYSFS="/sys/class/drm/${MACBOX_RENDER_NODE##*/}/device"
+gpu_is_arl() {  # Intel Arrow Lake (Core Ultra 200S/HX/H graphics)
   local dev
-  dev=$(cat "/sys/class/drm/$(basename "$MACBOX_RENDER_NODE")/device/device" 2>/dev/null || true)
+  dev=$(cat "$GPU_SYSFS/device" 2>/dev/null || true)
   case "$dev" in 0x7d67|0x7dd1|0x7d41|0x7d51|0x7d45) return 0 ;; esac
   return 1
+}
+gpu_tuning_unsafe() {
+  # Vulkan device loss at startup on this Meteor Lake GPU with xe. The same GPU worked with i915 (#29).
+  [[ $(cat "$GPU_SYSFS/vendor" 2>/dev/null) == 0x8086 &&
+     $(cat "$GPU_SYSFS/device" 2>/dev/null) == 0x7d55 &&
+     $(readlink "$GPU_SYSFS/driver") == */xe ]]
 }
 tuning_on() {
   case "$MACBOX_GPU_TUNING" in
     on) return 0 ;; off) return 1 ;;
-    *) [[ "$(build_id)" == *-macbox ]] ;;
+    *) [[ "$(build_id)" == *-macbox ]] && ! gpu_tuning_unsafe ;;
   esac
 }
 # Coherent with the switches measured on top of it, the build that runs day to day on the Arrow
@@ -237,7 +244,7 @@ MACBOX_RENDER_NODE=${node:-$MACBOX_RENDER_NODE}
 # none (the default: macOS's NVMe driver panicked under heavy swap with writeback), writeback, or
 # unsafe (faster; a crash of the host itself can corrupt the VM's disk)
 MACBOX_DISK_CACHE=$MACBOX_DISK_CACHE
-# auto: macbox's metal2vulkan tuning with the macbox build; on; off
+# auto: tune the macbox build except on Intel 7d55 with xe (device loss). Overrides: on, off
 MACBOX_GPU_TUNING=$MACBOX_GPU_TUNING
 # auto (on with an Arrow Lake iGPU, where it runs day to day), on, off: Coherent, zero-copy
 # IOSurfaces, and the switches measured with it (docs/performance.md)
@@ -294,9 +301,8 @@ cmd_doctor() {
   grep -qw avx2 /proc/cpuinfo && ok "AVX2" || fail "no AVX2: macOS 26 needs it"
   [ -e /dev/kvm ] && { [ -r /dev/kvm ] && [ -w /dev/kvm ] && ok "/dev/kvm" || warnf "/dev/kvm exists but you can't open it (add yourself to its group, often kvm)"; } || fail "no /dev/kvm (load kvm_intel or kvm_amd)"
   if [ -e "$MACBOX_RENDER_NODE" ]; then
-    local d vendor name
-    d="/sys/class/drm/$(basename "$MACBOX_RENDER_NODE")/device"
-    vendor=$(cat "$d/vendor" 2>/dev/null || echo ?)
+    local vendor name
+    vendor=$(cat "$GPU_SYSFS/vendor" 2>/dev/null || echo ?)
     case "$vendor" in
       0x8086) name="Intel"; gpu_is_arl && name="Intel Arrow Lake (the GPU macbox is measured on)" ;;
       0x1002) name="AMD (Reims supports it; macbox is untested there)"
@@ -305,6 +311,9 @@ cmd_doctor() {
       *) name="vendor $vendor" ;;
     esac
     ok "GPU $MACBOX_RENDER_NODE: $name"
+    if gpu_tuning_unsafe; then
+      warnf "Intel 7d55 with xe: MACBOX_GPU_TUNING=auto leaves tuning off to avoid Vulkan device loss"
+    fi
     [ -r "$MACBOX_RENDER_NODE" ] || warnf "you can't open $MACBOX_RENDER_NODE (add yourself to its group, often render)"
   else
     fail "no $MACBOX_RENDER_NODE: set MACBOX_RENDER_NODE to your GPU's render node"
@@ -680,7 +689,8 @@ PY
 }
 
 coherent_state() {
-  if ! coherent_on || ! tuning_on; then echo "off (MACBOX_COHERENT=on to turn it on)"
+  if ! tuning_on; then echo "off (GPU tuning is off)"
+  elif ! coherent_on; then echo "off (MACBOX_COHERENT=on to turn it on)"
   elif [ -e "$RUN/coherent/coherent.running" ] && ! vm_running; then
     echo "on, but held off: the last coherent run did not end well (macbox coherent reset)"
   else echo "on"; fi
