@@ -1,157 +1,66 @@
-# How macbox fits together
+# How it works, and why it is built this way
 
 ```
-host (Linux, KVM, a Vulkan GPU)
-├─ macbox (bash)  ── reads ~/.config/macbox/macbox.env, the environment over it
-├─ ssh macbox     ── 127.0.0.1:2226 ──┐
-├─ browser        ── 127.0.0.1:6081 ──┼─ Docker publishes them (127.0.0.1 only)
-│                                     │
-└─ container "macbox" (image macbox:run; /dev/kvm, the render node; MACBOX_HOME mounted at its own path)
-   ├─ sway (headless, on the GPU) ── wayvnc :5901 (inside only) ── Selkies :6080 ── host :6081
-   │     or, with `macbox view local`, the host's own Wayland socket instead of sway
-   └─ QEMU (Reims vGPU's build) under reims-ctl
-        ├─ apple-gfx-pci ── reims-vgpu ── metal2vulkan ── Vulkan (Mesa) ── the GPU
-        ├─ its window (SDL3 on Wayland): fills sway's output, or a window on the host's desktop
-        ├─ passt ── container port 22 ── host :2226
-        ├─ NVMe (after install) ── $MACBOX_HOME/home/.local/share/reims-ctl/vms/mac/disk
-        └─ macOS 26 (x86-64)
-             ├─ Remote Login (user dev, the host's key)
-             ├─ ~/.macbox: macbox-guest and its tools; ~/.local/lib/mac-sim: mac-sim's helper + agent-device
-             ├─ Xcode, the iOS Simulator runtime, the pool "iPhone NN Pro (macbox slim 1)", ...
-             └─ T3 Code's expo-device-hub, rebuilt for Intel ── over ssh ── T3 Code's Device panel
+ your checkout ──(read-only layer of an overlay)──▶ dev container: Swift, SDK, CocoaPods, Swift Build ──▶ apps/<key>/X.app
+      │                                                                                                     │ read-only
+      └────────────▶ Metro container ──(socket)──▶ phone's localhost:8081                                   ▼
+ macbox tap "Save" ──(docker exec)──▶ phone container: iOS 27.2's own processes ─▶ arm64→x86 translator ─▶ Vulkan ─▶ your GPU
 ```
 
-## The container
+**[x86Sim](https://github.com/x86sim/x86sim) does the hard part**: it runs the iOS Simulator's own arm64 programs on Linux. Darling gives them macOS's system interface, dynarmic translates their code, metal2vulkan draws their Metal work with Mesa. It also carries the open toolchain that builds the apps. macbox makes that into something many agents can share on one machine without thinking about it.
 
-One image, `macbox:run` ([src/docker/Dockerfile](../src/docker/Dockerfile)), builds and runs everything:
-Ubuntu 26.10 (for Mesa 26.2 and Python 3.14), the build tools for Reims vGPU and QEMU, and the run
-stack (passt, sway, wayvnc, noVNC, VA-API drivers). Selkies installs into a venv under
-`MACBOX_HOME` on first use.
+## A phone is a container from an image
 
-The container keeps nothing of its own: its HOME is `$MACBOX_HOME/home` (Rust, `reims-ctl`, the
-QEMU builds, the VM), mounted at the same path inside and outside, and the checkout is mounted
-read-only at its own path. `macbox down` removes the container; `macbox up` makes a new one.
+`macbox setup` boots an iPhone once and saves it as the image `macbox:phone`. Each phone is `docker run --rm` of it.
 
-It runs with seccomp and AppArmor unconfined, because passt needs a user namespace. It gets
-`/dev/kvm`, the render node and, if there is one, `/dev/udmabuf` (AMD). Its ports are published on
-127.0.0.1 only.
+- **Fast.** A first boot takes 85 seconds, because iOS builds its databases. From the image, 8.
+- **Small on disk.** x86Sim, Apple's runtime and the translated code are mounted read-only and shared. A phone's own disk use is what it changes.
+- **Isolated.** Its own processes, files, network and `localhost`. No capabilities, no privilege gain, no root.
+- **Nothing to repair.** Erasing a phone, recovering from a crash and cleaning up are one action: the container goes, a new one starts. `macbox save` commits a phone as another image.
+
+## No daemon
+
+Pools, leases and idle timers usually live in a service, which then has to be installed, watched and repaired. Here each container runs `image/supervise.py` (150 lines) and ends *itself*:
+
+- after 30 minutes without a command;
+- when the machine runs short of memory and it is the phone used longest ago. Short means less than 4 GB available, or everything stalled on memory 15% of the time: with 17 phones the kernel still called 7 GB "available" while it was already thrashing. Below 2 GB every phone goes;
+- Metro, a minute after the last phone that loads from it.
+
+They share one folder, `net/`, where a phone's last use is a file's time. A new phone is admitted only when its memory and a reserve of 6 GB are free and nothing is stalled, counting those still booting. The kernel kills phones before anything else on the machine (`oom_score_adj` 1000).
 
 ## Builds
 
-`src/container/build-reims.sh` (run by `macbox build` in a throwaway container) checks out Reims vGPU,
-QEMU and metal2vulkan at the commits [src/versions.env](../src/versions.env) pins, applies
-[patches/](../src/patches/README.md) to each of the three, points Reims's Cargo at the patched metal2vulkan, and builds
-`reims-ctl`, the library (`cargo xtask dist --platform vulkan`) and QEMU on it. Each QEMU goes into
-`~/.local/share/reims-ctl/qemu/<date>-<commit>-macbox` with its own `reims-ctl`, `reims-util`
-and install record. Their usual locations link through `qemu/current`, which moves only after
-the build succeeds and stays put with `--no-switch`. A running VM
-keeps its QEMU until it restarts, and old builds stay for going back
-(`ln -sfn <build> .../qemu/current`). Build trees live in `$MACBOX_HOME/build`, so builds after the
-first are incremental.
+- The checkout is the lower layer of an overlay mount, so a build sees every file and writes none of its own there: no `ios/`, no `Pods`, no `build` in your git status.
+- It is mounted at a path that depends on the project only. All worktrees of a project therefore share one compiler cache.
+- Two things survive a build: what the compiler made, and what installing the pods left in `Pods` *and* in `node_modules` (some libraries download binaries there), as long as the lock files are the same. Everything else is thrown away, so a build never sees yesterday's files.
+- C, C++ and Objective-C go through one ccache of all projects. `expo prebuild` writes every native file anew, with new dates; without the cache each native change compiled all of React Native's libraries again.
+- The finished app is kept under Expo's fingerprint of its native code. A debug app loads its JavaScript from Metro, so one build serves every later edit, worktree and agent until native code changes.
+- Two projects build at the same time; a third, and the same project, waits its turn. A build is held to 16 GB and yields the CPU to phones.
+- The last used 6 GB of finished apps, 24 GB of build folders and 8 GB of ccache stay. `macbox gc --all` drops them too.
 
-## The VM
+**Two adjustments for what containers and old apps lack.** Swift Build's driver starts it through bubblewrap, only to have `/bin/sh` be bash; the image has that, so a stand-in runs the command and the container needs no privileges. And iOS 27 stops an app at launch that was built with its SDK and lacks the scene life cycle, which is every Expo below 58. Those are marked as built with iOS 26's SDK (`image/sdkstamp.py`), as if Xcode 26 had built them.
 
-`reims-ctl` owns the VM's directory (`vm.toml`, the disk, OpenCore's image, OVMF and its variables)
-and the QEMU command line; `reims-ctl command mac` (inside the container) prints it. macbox sets:
+## Network
 
-- reims-ctl's own network off, and a passt NIC in `extra_args` instead: passt forwards the
-  container's port 22 to the guest, and Docker publishes that as `127.0.0.1:$MACBOX_SSH_PORT`.
-  reims-ctl's own forward would listen on the container's loopback, which Docker can't publish.
-- `-set drive.disk.discard=unmap` (guest TRIM frees space) and `cache=$MACBOX_DISK_CACHE`.
-- `--video-acceleration=false`, a borderless window,
-  `REIMS_VGPU_STATS=1` (a line of frame statistics a second in `logs/qemu.log`).
-- Before each start: `WAYLAND_DISPLAY` (sway's, or the host's), and the GPU tuning:
-  `M2V_LIVE=$MACBOX_HOME/run/live.conf` with `host_rt_in_place=1`,
-  `REIMS_VGPU_PRIVATE_SKIP_PAGE_UP=1`, `M2V_ARL_FACTS` on an Arrow Lake GPU, and with
-  Coherent (`MACBOX_COHERENT`, on by default with an Arrow Lake GPU) the census, Coherent and the
-  switches measured with it, in `live.conf` and Reims's environment ([performance.md](performance.md)).
-  The disk's options in `extra_args` are written again, so a changed `MACBOX_DISK_CACHE` applies.
-- With `MACBOX_VIDEO=on`, Reims's VideoToolbox (`apple-videotoolbox-pci`, slot 8) and M2 scaler
-  (`apple-m2scaler-pci`, slot 9) devices in `extra_args`, where reims-ctl's newer releases put them.
-  The guest drives them with reims-util's x86-64 ports of Apple's drivers (`macbox video-kexts`).
+Two agents' Metro servers cannot both have port 8081 of a machine, but each phone has a `localhost` of its own. Metro runs in a container and offers a Unix socket in `net/`; the phone's supervisor connects its own port 8081 to it. `macbox port N` does the same for a server of yours. No port of the machine is opened, except on its loopback by `macbox view`.
 
-The system disk starts on SATA, because macOS's installer may not find a disk on NVMe, and moves to
-NVMe with `macbox disk nvme` once macOS is installed.
+## What was turned off
 
-## The screen
+iOS starts about 110 services. 37 more than x86Sim's lean preset already drops are left out: wallpaper posters, Wallet, Health, Screen Time, watch pairing, Shazam, translation and the like. That is 280 MB a phone. The list is `DROP` in `macbox`. Kept, because apps use them: location, maps, contacts, calendar, photos, push, media, StoreKit, sharing, Files. `--slim` drops those as well, for another 200 MB.
 
-Reims draws each guest display into a window of its own (SDL3). QEMU's VNC would read every frame
-back from the GPU, 2 to 3 frames a second, so macbox never uses it.
+## Tried and not used
 
-- **Stream (default).** The window fills the output of a private headless sway in the container.
-  Selkies captures that output (wlr-screencopy, zero copy), encodes H.264 on the GPU where it can,
-  and sends it over one WebSocket at a bitrate it steers by the browser's acknowledgements, so a
-  slow link drops frames instead of queueing seconds of them. The browser draws the cursor.
-  `macbox stream novnc` switches to noVNC over wayvnc (no rate control).
-- **Local.** `macbox view local` mounts the invoking user's Wayland socket into the container, and
-  the window opens on the host's desktop, full screen and 1:1: nothing is captured or encoded.
-- **Switching** (`MACBOX_VIEW_SWITCH=on`). The container gets the host's socket whatever the view,
-  sway runs too, and Reims reads the socket to show on from `run/compositor`
-  (`REIMS_VGPU_WINDOW_COMPOSITOR_FILE`, Reims 0036). `macbox view` rewrites the file and waits for
-  `run/compositor.on`: the window closes on one compositor and opens on the other, while the
-  guest and its display run on. Nothing renders into the place that isn't shown.
+| Idea | Result |
+|---|---|
+| A macOS VM (macbox until December 2026) | 98 GB of disk and 20 GB of memory before the first simulator. Gone |
+| Several phones in one container | They share `localhost`, one bad phone takes the others along, and an idle one cannot be ended alone |
+| x86Sim's pool with copied phones | A copy is 560 MB and needs a file system with reflinks; an image layer is neither |
+| Freezing idle phones | Saves CPU, which idle phones hardly use (0.1 to 0.2 cores), and no memory |
+| Copying GPU buffers instead of sharing them | 250 MB more for each phone |
+| Drawing at 2x | Faster, and wrong: agents judge pixels |
 
-The screen's size is `$MACBOX_HOME/run/resolution` (`macbox resolution WxH`); sway's output and
-Selkies follow it.
+## Limits
 
-## Driving the GUI
+**Fundamental on this approach**: macOS apps don't run. Nothing that needs Apple's servers to trust the device works (push from APNs, iCloud, Apple Pay, App Store purchases). There is no camera or radio, and speed says nothing about a real iPhone.
 
-`macbox screenshot | click | move | scroll | type | key | wait` run [src/lib/vmctl.py](../src/lib/vmctl.py)
-in the container against QEMU's QMP socket: screendumps, and absolute mouse and keyboard events. That
-is enough for an agent to install macOS, go through Setup Assistant and turn on SSH by itself.
-`type -` reads the text from stdin, so a password never shows in a process list.
-
-## The guest
-
-Everything inside macOS comes from [guest/](../src/guest/README.md), copied to `~/.macbox` by
-`macbox provision` and run as `~/.macbox/macbox-guest <step>` over SSH. Each step is idempotent.
-
-## The simulators
-
-| Piece | Where | |
-|---|---|---|
-| the pool | macOS | `macbox-guest pool create`: simulators named `<device> (<prefix> <label>)`, custom 1x device types copied from the stock profile with `mainScreenScale` changed |
-| `mac-sim` | host | claims a pool simulator per checkout (git root), copies the checkout to the Mac, builds there, runs Metro on the host (`macbox-sim-metro-<name>`, a user unit) and reaches it from the Mac through an SSH reverse tunnel, drives the simulator with agent-device. State in `~/.local/state/macbox/mac-sim/` |
-| `mac-sim-remote` | macOS, `~/.local/lib/mac-sim/` | the Mac side of mac-sim; mac-sim copies it there when it changes |
-| `mac-sim-idle.timer` | host | every 5 minutes, shuts down pool simulators idle for 15 minutes (no mac-sim command, no viewer, no app coming to the front) |
-| `sim-fps` | host | reads a recording; fps and dropped frames per stretch of motion |
-| `android-sim` | host | the same shape for local Android emulators |
-
-Simulators draw only when their screen changes, and each one booted costs GPU and CPU in the VM,
-which is why the pool is small, mostly 1x, and shuts idle ones down.
-
-## T3 Code
-
-T3 Code's Device panel can show iOS devices on another Mac over SSH: a `deviceHosts` entry of kind
-`ssh` whose target is an SSH alias. `macbox t3 register` adds one with the target `macbox`. T3 then
-installs its device hub (expo-device-hub, which includes serve-sim) on the Mac, and runs it there
-over SSH. The hub's native parts ship for Apple silicon only, so `macbox t3 fix-hub` rebuilds them
-for x86-64 from the hub's own source, with three changes ([docs/t3-code.md](t3-code.md)).
-
-## Config
-
-`~/.config/macbox/macbox.env`, written by `macbox init`, is plain `KEY=value` and is read by
-`macbox`, `mac-sim`, `android-sim` and `phone-build`; the environment overrides it. Every port,
-path, name and size is a setting there, so two macboxes on one host only need different
-`MACBOX_HOME`, `MACBOX_CONTAINER`, `MACBOX_SSH_HOST` and ports.
-
-## Repo layout
-
-```
-macbox                    the CLI
-AGENTS.md                 the entry point for an agent setting macbox up
-src/versions.env          the pinned upstream commits
-src/docker/               the image (Dockerfile, sway.conf)
-src/container/            scripts that run inside the container: build-reims.sh, display-up.sh, stream-up.sh
-src/lib/vmctl.py          screenshots, mouse and keyboard through QMP
-src/patches/              the series on Reims vGPU, metal2vulkan and QEMU
-src/guest/                everything copied into macOS (macbox-guest and its tools)
-src/sims/                 the agent tools on the host (mac-sim, sim-fps, android-sim) and their user units
-src/skills/               the simulators, phone-builds and macbox (setup) skills
-src/agents/               the instructions snippet and the Claude Code hook
-src/bench/                the benchmark tools (simfps, GlassBench, GenieBench)
-docs/                     these documents; docs/images: the pictures, the logo and make-chart.py
-docs/site/                the website and llms.txt
-.github/                  the website's workflow, issue templates, CONTRIBUTING.md
-```
-
+**Of this implementation, for now**: iOS 27.2 on an iPhone 17 Pro is the only device `setup` makes (x86Sim has more). Every phone holds its own copy of memory that is mostly the same in all of them. Same-page merging could win part of that back, see `macbox doctor`; its effect is not measured yet. AMD GPUs, rootful Docker and Podman are untested.

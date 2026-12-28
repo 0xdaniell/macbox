@@ -1,59 +1,36 @@
-# Builds the website (docs/site/) and publishes it to GitHub Pages: https://0xdaniell.github.io/macbox/
-# Pull requests only build and check it; pushes to main deploy it, then tell IndexNow (Bing and
-# others) which pages exist. Google reads the sitemap through Search Console.
+# Publishes docs/site to https://0xdaniell.github.io/macbox/ and tells IndexNow (Bing and others) that it changed
 name: Website
 
 on:
   push:
     branches: [main]
-    paths: ["docs/site/**", "docs/images/**", "macbox", "src/sims/bin/mac-sim", ".github/workflows/pages.yml"]
-  pull_request:
-    paths: ["docs/site/**", "docs/images/**", "macbox", "src/sims/bin/mac-sim", ".github/workflows/pages.yml"]
+    paths: ["docs/site/**", "docs/images/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: false
+  group: pages
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - name: Build and check
-        run: python3 docs/site/build.py
-      - uses: actions/upload-pages-artifact@v5
-        if: github.event_name != 'pull_request'
-        with:
-          path: docs/site/_site
-
   deploy:
-    if: github.event_name != 'pull_request'
-    needs: build
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+      - run: cp docs/images/* docs/site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/site
       - id: deployment
         uses: actions/deploy-pages@v5
-      - name: Submit the sitemap's URLs to IndexNow
+      - name: IndexNow
         continue-on-error: true
-        env:
-          SITE: https://0xdaniell.github.io/macbox
-          KEY: d0f80829b645869eb473963b6ad2dd95
         run: |
-          sleep 30   # let the new deployment reach the CDN
-          urls=$(curl -fsS "$SITE/sitemap.xml" | grep -o '<loc>[^<]*' | sed 's/<loc>//' | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')
-          body=$(printf '{"host":"0xdaniell.github.io","key":"%s","keyLocation":"%s/%s.txt","urlList":%s}' "$KEY" "$SITE" "$KEY" "$urls")
-          curl -sS -o /dev/null -w 'IndexNow: HTTP %{http_code}\n' -X POST https://api.indexnow.org/indexnow \
-            -H 'Content-Type: application/json; charset=utf-8' -d "$body"
+          sleep 30
+          curl -sS -o /dev/null -w '%{http_code}\n' "https://api.indexnow.org/indexnow?url=https://0xdaniell.github.io/macbox/&key=d0f80829b645869eb473963b6ad2dd95&keyLocation=https://0xdaniell.github.io/macbox/d0f80829b645869eb473963b6ad2dd95.txt"

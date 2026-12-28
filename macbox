@@ -1,911 +1,964 @@
-#!/bin/bash
-# macbox: a full macOS VM with GPU acceleration on a Linux host, in Docker, with Xcode, a pool of
-# iOS Simulators, T3 Code's Device panel and tools for AI coding agents. `macbox help` lists the
-# commands; docs/setup.md walks through a new install.
-set -euo pipefail
-REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-CONF="${MACBOX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/macbox/macbox.env}"
-# The config file, then the environment over it.
-_env="$(declare -px | grep -E '^declare -x MACBOX_[A-Z0-9_]+=' || true)"
-[ -f "$CONF" ] && . "$CONF"
-eval "$_env"
-: "${MACBOX_HOME:=$HOME/.local/share/macbox}"
-: "${MACBOX_VM:=mac}" "${MACBOX_CONTAINER:=macbox}" "${MACBOX_IMAGE:=macbox:run}"
-: "${MACBOX_SSH_HOST:=macbox}" "${MACBOX_SSH_PORT:=2226}" "${MACBOX_SCREEN_PORT:=6081}"
-: "${MACBOX_GUEST_USER:=dev}" "${MACBOX_CPUS:=8}" "${MACBOX_MEMORY:=12G}" "${MACBOX_DISK_SIZE:=160G}"
-: "${MACBOX_RESOLUTION:=1920x1080}" "${MACBOX_REFRESH:=60}" "${MACBOX_CPUSET:=}"
-: "${MACBOX_RENDER_NODE:=/dev/dri/renderD128}" "${MACBOX_DISK_CACHE:=none}" "${MACBOX_GPU_TUNING:=auto}"
-: "${MACBOX_COHERENT:=auto}" "${MACBOX_VIDEO:=off}" "${MACBOX_VIEW_SWITCH:=off}"
-: "${MACBOX_SIM_PREFIX:=macbox}" "${MACBOX_POOL:=full slim-1 slim-2 sharp small}"
-: "${MACBOX_USB:=}"
-: "${MACBOX_T3_HOST_ID:=$MACBOX_SSH_HOST}" "${MACBOX_T3_SETTINGS:=$HOME/.t3/userdata/settings.json}"
-DOCKER="${MACBOX_DOCKER:-docker}"
-C=$MACBOX_CONTAINER
-CHOME="$MACBOX_HOME/home"                       # the container's HOME
-DATA="$CHOME/.local/share/reims-ctl"
-VMDIR="$DATA/vms/$MACBOX_VM"
-RUN="$MACBOX_HOME/run" LOGS="$MACBOX_HOME/logs"
-KEY="$HOME/.ssh/macbox_ed25519"
+#!/usr/bin/env python3
+"""macbox: build and run iOS apps on Linux. No Mac, no VM, no daemon.
 
-say() { printf '%s\n' "$*"; }
-warn() { printf 'macbox: %s\n' "$*" >&2; }
-die() { warn "$*"; exit 1; }
-need_init() { [ -f "$CONF" ] || die "no config yet: run macbox init first"; }
+In an app's checkout (each checkout has its own iPhone; every command finds it by the folder you are in):
+  macbox run [DIR] [--release]     build what changed, start the iPhone, install, open the app, print its screen
+  macbox see                       the screen as text: every element with a ref like @e12
+  macbox tap @e12 | tap "Label" | tap id:TESTID       the answer is the screen after it
+  macbox type "text" [--submit] | swipe up | scroll-to "Label" | fill Email=a@b.c Password=x | press home
+  macbox wait-for "Label" [--timeout 10] | expect "Total" --contains "42"        exit 1 when it isn't so
+  macbox open URL                  a link or deep link: myapp://settings
+  macbox shot OUT.png [--marks]    the screen at its full 3x (with the refs drawn on it)
+  macbox record OUT.mp4 SECONDS    record while other commands act on the phone
+  macbox logs [app|metro|build]    the app's log and last crash, Metro's, the last build's
+  macbox test [DIR] [--only-testing TARGET/CLASS/TEST]            its XCTest and Swift Testing tests; exit 1 when one fails
+  macbox view                      a link to watch and touch the screen in this machine's browser
+  macbox down [--all]              end the iPhone (its data goes with it)
 
-# --- the container ---------------------------------------------------------------------------
-image_built() { $DOCKER image inspect "$MACBOX_IMAGE" >/dev/null 2>&1; }
-container_up() { [ -n "$($DOCKER ps -q -f "name=^${C}$")" ]; }
-cenv() {  # the environment every container process gets
-  printf '%s\n' -e "HOME=$CHOME" -e "MACBOX_HOME=$MACBOX_HOME" -e "MACBOX_REPO=$REPO" \
-    -e "MACBOX_RENDER_NODE=$MACBOX_RENDER_NODE" -e "MACBOX_RESOLUTION=$MACBOX_RESOLUTION" \
-    -e "MACBOX_SCREEN_PORT=$MACBOX_SCREEN_PORT"
-  local v
-  for v in MACBOX_STREAM_ORIGINS MACBOX_STREAM_BITRATE MACBOX_STREAM_TITLE; do
-    [ -n "${!v:-}" ] && printf '%s\n' -e "$v=${!v}"
-  done
-  return 0
-}
-in_c() { local e; mapfile -t e < <(cenv); $DOCKER exec "${e[@]}" "$C" "$@"; }
-ctl() {
-  # Resolve the toolkit's mounted Vulkan manifest in the container. Keep it out of vm.toml.
-  in_c bash -ec '
-    . "$HOME/.cargo/env"
-    if [ "${MACBOX_NVIDIA:-}" = 1 ] && [[ $1 == create || $1 == start ]]; then
-      unset VK_DRIVER_FILES
-      for icd in /{etc,usr/share}/vulkan/icd.d/nvidia_icd{,.x86_64}.json; do
-        [ -r "$icd" ] || continue
-        export VK_DRIVER_FILES="$icd"
-        break
-      done
-      if [ -z "${VK_DRIVER_FILES:-}" ]; then
-        echo "No NVIDIA Vulkan manifest in the container. Check NVIDIA Container Toolkit graphics support and recreate the container." >&2
-        exit 1
-      fi
-    fi
-    exec reims-ctl "$@"
-  ' reims-ctl "$@"
-}
-render_device="/sys/class/drm/${MACBOX_RENDER_NODE##*/}/device"
-uses_nvidia() { [[ $(readlink "$render_device/driver") == */nvidia ]]; }
-nvidia_uuid() {
-  # Match the render node, including on a multi-GPU host. Docker accepts GPU UUIDs.
-  local pci uuid
-  pci=$(basename "$(readlink -f "$render_device")")
-  uuid=$(nvidia-smi --id="$pci" --query-gpu=uuid --format=csv,noheader 2>/dev/null) || return 1
-  [[ $uuid =~ ^GPU-[[:xdigit:]-]+$ ]] || return 1
-  echo "$uuid"
-}
-host_wayland() {  # the invoking user's own Wayland socket, for `view local`
-  local d="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" w="${WAYLAND_DISPLAY:-}"
-  [ -n "$w" ] || return 1
-  case "$w" in /*) ;; *) w="$d/$w" ;; esac
-  [ -S "$w" ] && echo "$w"
-}
-# Resolve one unambiguous USB device before Docker starts. A new USB address needs a new container.
-USB_SYSFS=/sys/bus/usb/devices
-USB_BUS=/dev/bus/usb
-USB_NODE=
-usb_node() {
-  local d id bus addr node=
-  [[ $MACBOX_USB =~ ^[[:xdigit:]]{4}:[[:xdigit:]]{4}$ ]] || die "MACBOX_USB needs a vendor:product ID from lsusb (e.g. 05ac:12a8)"
-  for d in "$USB_SYSFS"/*; do
-    [ -r "$d/idVendor" ] && [ -r "$d/idProduct" ] || continue
-    id="$(<"$d/idVendor"):$(<"$d/idProduct")"
-    [[ $id == "${MACBOX_USB,,}" ]] || continue
-    [ "$(<"$d/bDeviceClass")" != 09 ] || die "MACBOX_USB cannot pass through a USB hub"
-    [ -z "$node" ] || die "more than one USB device matches $MACBOX_USB, connect just one"
-    bus=$(<"$d/busnum")
-    addr=$(<"$d/devnum")
-    [[ $bus =~ ^[1-9][0-9]*$ && $addr =~ ^[1-9][0-9]*$ ]] || die "invalid USB address for $MACBOX_USB"
-    printf -v node '%s/%03d/%03d' "$USB_BUS" "$bus" "$addr"
-  done
-  [ -n "$node" ] && [ -c "$node" ] || die "connect USB device $MACBOX_USB before startup or clear MACBOX_USB"
-  echo "$node"
-}
-check_usb() {
-  [ -n "$USB_NODE" ] || return 0
-  in_c test -c "$USB_NODE" || die "USB address changed or missing from container: macbox down && macbox up"
-  in_c test -w "$USB_NODE" || die "no write access to $USB_NODE in the container (check USB device permissions)"
-  # QEMU also returns success for an unknown device with ,help.
-  in_c "$DATA/qemu/current/bin/qemu-system-x86_64" -device usb-host,help 2>/dev/null | grep 'hostbus=' >/dev/null ||
-    die "QEMU needs USB host support: macbox build, then macbox down && macbox up"
-}
-container_start() {
-  USB_NODE=
-  if [ -n "$MACBOX_USB" ]; then USB_NODE=$(usb_node) || return 1; fi
-  if container_up; then check_usb; return; fi
-  image_built || die "the image $MACBOX_IMAGE isn't built: run macbox build"
-  $DOCKER rm -f "$C" >/dev/null 2>&1 || true
-  local e dev=(--device /dev/kvm --device "$MACBOX_RENDER_NODE") vol=() wl
-  mapfile -t e < <(cenv)
-  [ -z "$USB_NODE" ] || dev+=(--device "$USB_NODE:$USB_NODE:rw")
-  [ -e /dev/udmabuf ] && dev+=(--device /dev/udmabuf)   # AMD GPUs import guest memory through it
-  # With MACBOX_VIEW_SWITCH=on the host's desktop is reachable whatever the view, for a later move.
-  if [ "$(view)" = local ] || [ "$MACBOX_VIEW_SWITCH" = on ]; then
-    if wl=$(host_wayland); then vol=(-v "$wl:/tmp/host-wayland/wayland-0")
-    elif [ "$(view)" = local ]; then warn "view local, but this shell has no Wayland session (WAYLAND_DISPLAY): the window goes to the browser stream"; fi
-  fi
-  if uses_nvidia; then
-    local uuid
-    uuid=$(nvidia_uuid) || die "nvidia-smi could not identify $MACBOX_RENDER_NODE. Check the host driver and MACBOX_RENDER_NODE."
-    dev+=(--gpus "device=$uuid" -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,display,video -e MACBOX_NVIDIA=1)
-  fi
-  # seccomp/AppArmor unconfined: passt, the VM's network, needs a user namespace.
-  $DOCKER run -d --name "$C" --init "${e[@]}" \
-    --security-opt seccomp=unconfined --security-opt apparmor=unconfined "${dev[@]}" \
-    -v "$MACBOX_HOME:$MACBOX_HOME" -v "$REPO:$REPO:ro" "${vol[@]}" \
-    -p "127.0.0.1:$MACBOX_SSH_PORT:22" -p "127.0.0.1:$MACBOX_SCREEN_PORT:6080" \
-    "$MACBOX_IMAGE" sleep infinity >/dev/null
-  if [ -n "$USB_NODE" ] && ! (check_usb); then
-    $DOCKER rm -f "$C" >/dev/null
-    return 1
-  fi
-}
-vm_exists() { [ -f "$VMDIR/vm.toml" ]; }
-vm_running() { container_up && ctl list 2>/dev/null | grep -qE "^${MACBOX_VM}[[:space:]]+running"; }
-qemu_pid() { $DOCKER top "$C" -eo pid,args 2>/dev/null | awk '/qemu-system-x86_64/ {print $1; exit}'; }
-view() { cat "$RUN/view" 2>/dev/null || echo stream; }
-stream_socket() {  # sway's socket in the container, the stream's (display-up.sh starts it if needed)
-  echo "/tmp/xdg/$(in_c "$REPO/src/container/display-up.sh" | sed -n 's/^WAYLAND_DISPLAY=//p')"
-}
-# Moves the running VM's window to view $1 without a restart (MACBOX_VIEW_SWITCH=on): Reims reads
-# the socket from run/compositor once a second and says where its windows are in run/compositor.on.
-view_move() {
-  local to _
-  case "$1" in
-    local) in_c test -S /tmp/host-wayland/wayland-0 ||
-      die "this desktop isn't reachable from the container (it started without WAYLAND_DISPLAY): macbox down && macbox up from a shell on the desktop"
-      to=/tmp/host-wayland/wayland-0 ;;
-    stream) to=$(stream_socket) ;;
-  esac
-  [ "$(cat "$RUN/compositor.on" 2>/dev/null)" = "$to" ] && { echo "$1" >"$RUN/view"; say "view: $1 (already)"; return 0; }
-  echo "$to" >"$RUN/compositor.tmp" && mv "$RUN/compositor.tmp" "$RUN/compositor"
-  for _ in $(seq 40); do
-    if [ "$(cat "$RUN/compositor.on" 2>/dev/null)" = "$to" ]; then
-      echo "$1" >"$RUN/view"; say "view: $1, no restart"; return 0
-    fi
-    sleep 0.5
-  done
-  die "the window didn't move to $to in 20 s (macbox logs qemu); run/compositor.on: $(cat "$RUN/compositor.on" 2>/dev/null)"
-}
-resolution() { cat "$RUN/resolution" 2>/dev/null || echo "$MACBOX_RESOLUTION"; }
-build_id() { readlink "$DATA/qemu/current" 2>/dev/null || true; }
-qemu_has() {  # does the current QEMU build know this property (device.property)? its name is in the binary
-  grep -aqF -- "${1#*.}" "$DATA/qemu/current/bin/qemu-system-x86_64" 2>/dev/null
-}
-ssh_ok() { ssh -o ConnectTimeout=5 -o BatchMode=yes "$MACBOX_SSH_HOST" true >/dev/null 2>&1; }
-guest() { ssh -o ConnectTimeout=10 "$MACBOX_SSH_HOST" "$@"; }
+More:
+  macbox up [--slim] [--from NAME] an iPhone without an app            macbox build [DIR] [--release] prints the .app
+  macbox launch [BUNDLE_ID] [args] open an app; the answer is its first screen
+  macbox relaunch [BUNDLE_ID]      quit it first: does it keep what it should?
+  macbox new NAME                  a new SwiftUI app with tests, ready to run
+  macbox install APP.app           any arm64 simulator build
+  macbox port PORT                 the phone's localhost:PORT is this machine's (a local backend)
+  macbox save NAME                 keep this phone as it is now, signed in and set up: up --from NAME, run --from NAME
+                                   save --delete NAME removes it
+  macbox ls [--json]               every iPhone, who uses it, what it takes, room for more
+  macbox -p NAME COMMAND           another iPhone of this checkout (or MACBOX_PHONE=NAME)
+  macbox x ...                     any x86Sim command on this phone: x --help lists about 200
+This machine:
+  macbox setup [--xip XCODE.xip]   install or update; the xip adds the toolchain    macbox doctor     macbox gc [--all]
 
-# --- GPU tuning: macbox's metal2vulkan patches, read at QEMU's start -------------------------
-# host_rt_in_place renders guest-RAM textures (the desktop's framebuffer, the simulator's screen)
-# in place; M2V_ARL_FACTS are driver facts measured on Intel's Arrow Lake iGPU only.
-ARL_FACTS="InterlockOrdersDraws,ShadowCopyBackDispatchFaster,ShadowCopyInDispatchFaster,RowCopiesDispatchFaster,SampledDepthKeepsHiZ,MultisampledDepthFasterOutOfGeneral,SampledFetchRecoversCodes,RobustIndexFetchReadsZero,FirstSparseResourceWaitsForQueues,InterlockedPassSplitNoSlower,CompressedImagesHideAliasedWrites"
-GPU_SYSFS="/sys/class/drm/${MACBOX_RENDER_NODE##*/}/device"
-gpu_is_arl() {  # Intel Arrow Lake (Core Ultra 200S/HX/H graphics)
-  local dev
-  dev=$(cat "$GPU_SYSFS/device" 2>/dev/null || true)
-  case "$dev" in 0x7d67|0x7dd1|0x7d41|0x7d51|0x7d45) return 0 ;; esac
-  return 1
-}
-gpu_tuning_unsafe() {
-  # Vulkan device loss at startup on this Meteor Lake GPU with xe. The same GPU worked with i915 (#29).
-  [[ $(cat "$GPU_SYSFS/vendor" 2>/dev/null) == 0x8086 &&
-     $(cat "$GPU_SYSFS/device" 2>/dev/null) == 0x7d55 &&
-     $(readlink "$GPU_SYSFS/driver") == */xe ]]
-}
-tuning_on() {
-  case "$MACBOX_GPU_TUNING" in
-    on) return 0 ;; off) return 1 ;;
-    *) [[ "$(build_id)" == *-macbox ]] && ! gpu_tuning_unsafe ;;
-  esac
-}
-# Coherent with the switches measured on top of it, the build that runs day to day on the Arrow
-# Lake iGPU ("production I", docs/performance.md): metal2vulkan's live lines, then Reims's switches
-# (each of the file-named ones is on while its file exists, so it can be flipped without a restart).
-COHERENT_LIVE="surface_lazy surface_lazy_scoped surface_lazy_max_texels surface_coherent surface_twin_reader_first surface_coherent_own_back surface_lazy_open_ids surface_twin_make_once inline_lazy inline_checks group_batches group_deadline_us group_keep group_events facts_on"
-COHERENT_ENV="REIMS_VGPU_CENSUS REIMS_VGPU_COHERENT REIMS_VGPU_CENSUS_FLUSH_MS REIMS_VGPU_GROUPED REIMS_VGPU_STAGED_PAGE_UP REIMS_VGPU_STAGED_ZERO REIMS_VGPU_PIPELINE_EXEC REIMS_VGPU_IRQ_MODERATE"
-coherent_on() {  # auto: on with the Arrow Lake iGPU it was measured on
-  case "$MACBOX_COHERENT" in
-    on) return 0 ;; off) return 1 ;;
-    *) gpu_is_arl ;;
-  esac
-}
-drop_managed() {  # drop_managed <live file>: the lines macbox writes, so a change of mode applies
-  [ -f "$1" ] || return 0
-  local k
-  for k in $COHERENT_LIVE; do sed -i "/^$k=/d" "$1"; done
-}
-apply_tuning() {  # before each start
-  local live="$RUN/live.conf" k
-  if tuning_on; then
-    [ -s "$live" ] || printf '# metal2vulkan live switches (src/patches/metal2vulkan), re-read every second\nhost_rt_in_place=1\n' >"$live"
-    drop_managed "$live"
-    local env=(--env "M2V_LIVE=$live" --env REIMS_VGPU_PRIVATE_SKIP_PAGE_UP=1)
-    if gpu_is_arl; then env+=(--env "M2V_ARL_FACTS=$ARL_FACTS"); else env+=(--env "M2V_ARL_FACTS="); fi
-    if coherent_on; then
-      # QEMU's census traps the guest CPU's touches of the surfaces metal2vulkan renders in place.
-      # A run that doesn't end well leaves coherent/coherent.running, and every later start then
-      # boots without Coherent until that file is removed (macbox coherent reset).
-      mkdir -p "$RUN/coherent" "$RUN/switches"
-      cat >>"$live" <<'LIVE'
-surface_lazy=1
-surface_lazy_scoped=1
-surface_lazy_max_texels=6000000
-surface_coherent=1
-surface_twin_reader_first=1
-surface_coherent_own_back=1
-surface_lazy_open_ids=1
-surface_twin_make_once=1
-inline_lazy=1
-inline_checks=1
-group_batches=64
-group_deadline_us=500
-group_keep=0
-group_events=0
-LIVE
-      gpu_is_arl && echo 'facts_on=SubmissionsWithoutSignalsMerge' >>"$live"
-      for k in staged-page-up staged-zero pipeline-exec irq-moderate; do : >"$RUN/switches/$k"; done
-      env+=(--env "REIMS_VGPU_CENSUS=$RUN/coherent" --env REIMS_VGPU_COHERENT=1 --env REIMS_VGPU_CENSUS_FLUSH_MS=60000
-        --env REIMS_VGPU_GROUPED=1 --env "REIMS_VGPU_STAGED_PAGE_UP=$RUN/switches/staged-page-up"
-        --env "REIMS_VGPU_STAGED_ZERO=$RUN/switches/staged-zero" --env "REIMS_VGPU_PIPELINE_EXEC=$RUN/switches/pipeline-exec"
-        --env "REIMS_VGPU_IRQ_MODERATE=$RUN/switches/irq-moderate")
-    else
-      for k in $COHERENT_ENV; do env+=(--env "$k="); done
-    fi
-    ctl set "$MACBOX_VM" "${env[@]}" >/dev/null
-  else
-    drop_managed "$live"
-    local env=(--env "M2V_LIVE=" --env "M2V_ARL_FACTS=" --env REIMS_VGPU_PRIVATE_SKIP_PAGE_UP=)
-    for k in $COHERENT_ENV; do env+=(--env "$k="); done
-    ctl set "$MACBOX_VM" "${env[@]}" >/dev/null
-  fi
-}
+An iPhone ends by itself after 30 minutes without a command, or when the machine runs short of memory (the one unused
+longest goes first). The next command says so; `run` starts a new one.
+"""
+import asyncio
+import concurrent.futures
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
 
-qemu_extra() {  # the network (passt, SSH forwarded by Docker) and the disk's options
-  local mac a out=()
-  mac=$(cat "$RUN/mac")
-  for a in -netdev '{"type":"passt","id":"net0","tcp-ports":[{"str":"22"}],"ipv6":false}' \
-    -device "virtio-net-pci,netdev=net0,id=net0,mac=$mac,addr=0x3" \
-    -set "drive.disk.cache=$MACBOX_DISK_CACHE" -set drive.disk.discard=unmap; do
-    out+=("$(printf '%q' "$a")")
-  done
-  # QEMU 0015: do not send unchanged keyboard reports at idle. Only a build with the patch has the
-  # property, and QEMU refuses to start with an unknown one (macbox build --upstream, a rollback).
-  qemu_has usb-kbd.x-ignore-idle && out+=(-global usb-kbd.x-ignore-idle=on)
-  if [ -n "$USB_NODE" ]; then
-    local bus=${USB_NODE%/*} addr=${USB_NODE##*/}
-    out+=(-device "usb-host,bus=xhci.0,hostbus=$((10#${bus##*/})),hostaddr=$((10#$addr))")
-  fi
-  # Reims's VideoToolbox and M2 scaler devices, in the slots reims-ctl gives them (after the mapper)
-  [ "$MACBOX_VIDEO" = on ] && out+=(-device apple-videotoolbox-pci,id=video,bus=pcie.0,addr=0x8 \
-    -device apple-m2scaler-pci,id=scaler,bus=pcie.0,addr=0x9)
-  echo "${out[*]}"
-}
+SRC = Path(__file__).resolve().parent
+X86SIM = "0.22.1"
+X86SIM_SHA = "6e6eb92a85d4b0f0df638af11d499088ea8101f70bdb8681701efa59c372f85a"
+X86SIM_URL = f"https://github.com/x86sim/x86sim/releases/download/v{X86SIM}/x86sim-{X86SIM}-x86_64.AppImage"
+IOS, RUNTIME, AOT = "24B8117", "ios-27.2-24B8117-arm64", "jc-24B8117"       # iOS 27.2
+ANGELS = (f"/work/data/runtimes/{RUNTIME}/extracted/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime"
+          "/Contents/Resources/RuntimeRoot/System/Library/LaunchAngels")
 
-cmd_init() {
-  local cdir; cdir=$(dirname "$CONF")
-  mkdir -p "$cdir" "$MACBOX_HOME"/{home,run,logs,shots}
-  if [ -f "$CONF" ]; then
-    say "config: $CONF (kept)"
-  else
-    local cpus mem_gb mem node
-    cpus=$(( $(nproc) / 2 )); [ "$cpus" -gt 8 ] && cpus=8; [ "$cpus" -lt 4 ] && cpus=4
-    mem_gb=$(( $(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo) / 3 ))
-    [ "$mem_gb" -gt 16 ] && mem_gb=16; [ "$mem_gb" -lt 8 ] && mem_gb=8; mem="${mem_gb}G"
-    node=$(ls /dev/dri/renderD* 2>/dev/null | head -1 || true)
-    cat >"$CONF" <<EOF
-# macbox settings (sourced by bash; the environment overrides them). See docs/setup.md and docs/architecture.md.
-MACBOX_HOME=$MACBOX_HOME
-MACBOX_VM=$MACBOX_VM
-MACBOX_CONTAINER=$MACBOX_CONTAINER
-MACBOX_IMAGE=$MACBOX_IMAGE
-# SSH alias for the guest (written to ~/.ssh/config) and the ports on 127.0.0.1
-MACBOX_SSH_HOST=$MACBOX_SSH_HOST
-MACBOX_SSH_PORT=$MACBOX_SSH_PORT
-MACBOX_SCREEN_PORT=$MACBOX_SCREEN_PORT
-MACBOX_GUEST_USER=$MACBOX_GUEST_USER
-# The VM (cpus, memory and disk apply at macbox create; cpus/memory later with reims-ctl set)
-MACBOX_CPUS=$cpus
-MACBOX_MEMORY=$mem
-MACBOX_DISK_SIZE=$MACBOX_DISK_SIZE
-MACBOX_RESOLUTION=$MACBOX_RESOLUTION
-MACBOX_REFRESH=$MACBOX_REFRESH
-# Host CPUs to pin QEMU to (taskset list, e.g. 0-7 for the performance cores); empty: no pinning
-MACBOX_CPUSET=$MACBOX_CPUSET
-# Host CPUs for macbox build (taskset list, e.g. the efficiency cores); empty: all
-MACBOX_BUILD_CPUSET=${MACBOX_BUILD_CPUSET:-}
-MACBOX_RENDER_NODE=${node:-$MACBOX_RENDER_NODE}
-# none (the default: macOS's NVMe driver panicked under heavy swap with writeback), writeback, or
-# unsafe (faster; a crash of the host itself can corrupt the VM's disk)
-MACBOX_DISK_CACHE=$MACBOX_DISK_CACHE
-# auto: tune the macbox build except on Intel 7d55 with xe (device loss). Overrides: on, off
-MACBOX_GPU_TUNING=$MACBOX_GPU_TUNING
-# auto (on with an Arrow Lake iGPU, where it runs day to day), on, off: Coherent, zero-copy
-# IOSurfaces, and the switches measured with it (docs/performance.md)
-MACBOX_COHERENT=$MACBOX_COHERENT
-# on: Reims's hardware VideoToolbox (H.264/HEVC encode and decode on the host's GPU through VA-API)
-# and M2 scaler devices; needs the video kexts in OpenCore (macbox video-kexts). off: as before
-MACBOX_VIDEO=$MACBOX_VIDEO
-# on: macbox view local|stream moves the running VM's window between this desktop and the browser
-# stream without a restart (Reims's REIMS_VGPU_WINDOW_COMPOSITOR_FILE); off: view restarts the VM
-MACBOX_VIEW_SWITCH=$MACBOX_VIEW_SWITCH
-# Optional USB vendor:product ID from lsusb. Connect just one matching device before starting.
-MACBOX_USB=$(printf '%q' "$MACBOX_USB")
-# iOS Simulator pool: names are "<device> (<prefix> <label>)"
-MACBOX_SIM_PREFIX=$MACBOX_SIM_PREFIX
-MACBOX_POOL="$MACBOX_POOL"
-# T3 Code's Device panel
-MACBOX_T3_HOST_ID=$MACBOX_T3_HOST_ID
-MACBOX_T3_SETTINGS=$MACBOX_T3_SETTINGS
-EOF
-    say "config: $CONF (written; edit it before macbox create)"
-  fi
-  [ -f "$RUN/resolution" ] || echo "$MACBOX_RESOLUTION" >"$RUN/resolution"
-  [ -f "$RUN/mac" ] || printf '52:54:00:%02x:%02x:%02x\n' $((RANDOM % 256)) $((RANDOM % 256)) $((RANDOM % 256)) >"$RUN/mac"
-  mkdir -p -m 700 "$HOME/.ssh"
-  [ -f "$KEY" ] || { ssh-keygen -q -t ed25519 -N "" -C "macbox@$(hostname -s)" -f "$KEY"; say "ssh key: $KEY"; }
-  local cfg="$HOME/.ssh/config" tmp
-  touch "$cfg"; chmod 600 "$cfg"
-  tmp=$(mktemp)
-  awk '/^# >>> macbox$/ {skip=1} !skip {print} /^# <<< macbox$/ {skip=0}' "$cfg" >"$tmp"
-  cat >>"$tmp" <<EOF
-# >>> macbox
-Host $MACBOX_SSH_HOST
-  HostName 127.0.0.1
-  Port $MACBOX_SSH_PORT
-  User $MACBOX_GUEST_USER
-  IdentityFile $KEY
-  IdentitiesOnly yes
-  UserKnownHostsFile ~/.ssh/known_hosts_macbox
-  StrictHostKeyChecking accept-new
-  ServerAliveInterval 30
-# <<< macbox
-EOF
-  cat "$tmp" >"$cfg"; rm -f "$tmp"
-  say "ssh: Host $MACBOX_SSH_HOST in ~/.ssh/config"
-  say "next: macbox doctor"
-}
+HOME = Path(os.environ.get("MACBOX_HOME") or Path.home() / ".local/share/macbox").resolve()
+NET = HOME / "net"
+XCTEST = HOME / "xctest"        # Apple's test frameworks from the xip, their arm64 half
+PHONE_MB, RESERVE_MB = 2000, 6144       # a phone with an app; what stays free for everything else
+STALLED = 5                             # % of the last 10 s the host waited for memory: no new phone above it
+PHONE_CAP, BUILD_CAP = 4, 16            # GiB, hard limits of one container
+BUILDS = 2                              # at once
+IDLE = int(os.environ.get("MACBOX_IDLE", 1800))
+KEEP = {"apps": 6, "builds": 24}        # GB of finished apps and of what their builds left for the next one
 
-cmd_doctor() {
-  local bad=0 ok warnf
-  ok() { printf '  ok    %s\n' "$*"; }
-  warnf() { printf '  WARN  %s\n' "$*"; }
-  fail() { printf '  FAIL  %s\n' "$*"; bad=1; }
-  say "host"
-  [ "$(uname -m)" = x86_64 ] && ok "x86-64" || fail "$(uname -m): macbox needs an x86-64 host (macOS for Intel)"
-  grep -qwE 'vmx|svm' /proc/cpuinfo && ok "CPU virtualization (VT-x/AMD-V)" || fail "no vmx/svm flag: turn virtualization on in the firmware"
-  grep -qw avx2 /proc/cpuinfo && ok "AVX2" || fail "no AVX2: macOS 26 needs it"
-  [ -e /dev/kvm ] && { [ -r /dev/kvm ] && [ -w /dev/kvm ] && ok "/dev/kvm" || warnf "/dev/kvm exists but you can't open it (add yourself to its group, often kvm)"; } || fail "no /dev/kvm (load kvm_intel or kvm_amd)"
-  if [ -e "$MACBOX_RENDER_NODE" ]; then
-    local vendor name
-    vendor=$(cat "$GPU_SYSFS/vendor" 2>/dev/null || echo ?)
-    case "$vendor" in
-      0x8086) name="Intel"; gpu_is_arl && name="Intel Arrow Lake (the GPU macbox is measured on)" ;;
-      0x1002) name="AMD (Reims supports it; macbox is untested there)"
-              { [ -r /dev/udmabuf ] && [ -w /dev/udmabuf ]; } || warnf "/dev/udmabuf isn't usable by you: AMD needs it (often the kvm group)" ;;
-      0x10de)
-        name="NVIDIA"
-        if uses_nvidia; then
-          nvidia_uuid >/dev/null || fail "nvidia-smi cannot identify $MACBOX_RENDER_NODE"
-          warnf "experimental NVIDIA support requires Docker configured with NVIDIA Container Toolkit"
-        else
-          warnf "the selected render node does not use the nvidia kernel driver"
-        fi ;;
-      *) name="vendor $vendor" ;;
-    esac
-    ok "GPU $MACBOX_RENDER_NODE: $name"
-    if gpu_tuning_unsafe; then
-      warnf "Intel 7d55 with xe: MACBOX_GPU_TUNING=auto leaves tuning off to avoid Vulkan device loss"
-    fi
-    [ -r "$MACBOX_RENDER_NODE" ] || warnf "you can't open $MACBOX_RENDER_NODE (add yourself to its group, often render)"
-  else
-    fail "no $MACBOX_RENDER_NODE: set MACBOX_RENDER_NODE to your GPU's render node"
-  fi
-  local mem_mib need maps
-  mem_mib=$(( ${MACBOX_MEMORY%G} * 1024 ))
-  need=$(( mem_mib * 64 + 81920 )); maps=$(cat /proc/sys/vm/max_map_count)
-  [ "$maps" -ge "$need" ] && ok "vm.max_map_count $maps" ||
-    fail "vm.max_map_count is $maps; $MACBOX_MEMORY of guest RAM needs $need: sudo sysctl -w vm.max_map_count=2097152 (and a file in /etc/sysctl.d)"
-  local ram; ram=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
-  [ "$ram" -ge 16 ] && ok "RAM ${ram} GB" || warnf "RAM ${ram} GB: 16 GB or more is better"
-  mkdir -p "$MACBOX_HOME"
-  local free; free=$(df --output=avail -BG "$MACBOX_HOME" | tail -1 | tr -dc 0-9)
-  [ "$free" -ge 150 ] && ok "${free} GB free in $MACBOX_HOME" || warnf "${free} GB free in $MACBOX_HOME: macOS, Xcode and the build need about 150 (an SSD or NVMe helps a lot)"
-  if command -v "$DOCKER" >/dev/null && $DOCKER info >/dev/null 2>&1; then
-    ok "$DOCKER ($($DOCKER info --format '{{.ServerVersion}}' 2>/dev/null)$($DOCKER info 2>/dev/null | grep -q rootless && echo ', rootless'))"
-  else
-    fail "$DOCKER isn't usable (install Docker, or set MACBOX_DOCKER=podman)"
-  fi
-  say "macbox"
-  [ -f "$CONF" ] && ok "config $CONF" || fail "no config: macbox init"
-  [ -f "$KEY" ] && ok "ssh key" || fail "no ssh key: macbox init"
-  image_built && ok "image $MACBOX_IMAGE" || warnf "image not built: macbox build"
-  [ -x "$CHOME/.cargo/bin/reims-ctl" ] && [ -n "$(build_id)" ] && ok "Reims build $(build_id)" || warnf "Reims not built: macbox build"
-  vm_exists && ok "VM $MACBOX_VM" || warnf "no VM yet: macbox create"
-  if vm_running; then ok "VM running"; ssh_ok && ok "ssh $MACBOX_SSH_HOST" || warnf "ssh $MACBOX_SSH_HOST doesn't answer yet (macbox next)"
-  else warnf "VM not running"; fi
-  [ "$bad" = 0 ] || return 1
-}
+# Services an app never asks for that iOS starts at boot anyway: 30 processes, 280 MB a phone. What apps do use stays:
+# location, maps, contacts, calendar, photos, push, media, StoreKit, sharing, Files. --slim drops those too (200 MB).
+DROP = " ".join("com.apple." + s for s in """PosterBoard telephonyutilities.callservicesd passd financed biomed
+    generativeexperiencesd rapportd mobiletimerd dmd UsageTrackingAgent ScreenTimeAgent nanoregistryd nanotimekitcompaniond
+    liveactivitiesd searchd corespotlightservice healthd healthappd finhealthd sensorkitd voiced wcd shazamd translationd
+    mediaanalysisd mediaanalysisd.service merchantd remindd videosubscriptionsd StatusKitAgent intelligencecontextd gamesaved
+    itunescloudd medialibraryd navd Maps.mapssyncd managedconfiguration.profiled""".split())
 
-cmd_build() {
-  need_init
-  say "== image $MACBOX_IMAGE"
-  $DOCKER build -t "$MACBOX_IMAGE" "$REPO/src/docker"
-  local e; mapfile -t e < <(cenv)
-  say "== Reims vGPU, metal2vulkan and QEMU (20 to 60 minutes the first time)"
-  local pin=(); [ -n "${MACBOX_BUILD_CPUSET:-}" ] && pin=(taskset -c "$MACBOX_BUILD_CPUSET")
-  $DOCKER run --rm "${e[@]}" -v "$MACBOX_HOME:$MACBOX_HOME" -v "$REPO:$REPO:ro" "$MACBOX_IMAGE" \
-    "${pin[@]}" nice -n 10 bash "$REPO/src/container/build-reims.sh" "$@"
-  if [[ " $* " != *" --no-switch "* ]] && vm_running; then
-    say "the running VM keeps its QEMU; the new build starts with the next macbox down && macbox up"
-  fi
-}
 
-cmd_video_kexts() {  # [reims-util commit]: its kext/ copied into the guest, then opencore-video-kexts.sh
-  ssh_ok || die "ssh $MACBOX_SSH_HOST doesn't answer"
-  local rev=${1:-8a8a852} src="$MACBOX_HOME/src/reims-util" t
-  [ -d "$src/.git" ] || git clone -q https://github.com/steelbrain/reims-util "$src"
-  git -C "$src" cat-file -e "$rev^{commit}" 2>/dev/null || git -C "$src" fetch -q origin
-  t=$(mktemp -d)
-  git -C "$src" archive "$rev" kext/AppleM2ScalerParavirtDriver.kext kext/AppleVideoToolboxParavirtualization.kext \
-    kext/VtWaitPatch.kext | tar -x -C "$t"
-  guest 'rm -rf /tmp/macbox-video-kexts && mkdir -p /tmp/macbox-video-kexts'
-  tar -C "$t/kext" -c . | guest 'tar -x -C /tmp/macbox-video-kexts'
-  rm -rf "$t"
-  scp -q "$REPO/src/guest/bin/opencore-video-kexts.sh" "$MACBOX_SSH_HOST:/tmp/macbox-video-kexts/"
-  ssh -t "$MACBOX_SSH_HOST" 'bash /tmp/macbox-video-kexts/opencore-video-kexts.sh /tmp/macbox-video-kexts'
-  say "Next: MACBOX_VIDEO=on in $CONF, then macbox down && macbox up"
-}
+class Fail(Exception):
+    """What went wrong and what to do about it: the whole message an agent gets"""
 
-cmd_create() {
-  need_init
-  local macos=tahoe offline=()
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --macos) macos=$2; shift ;;
-      --offline) offline=(--offline) ;;
-      *) die "usage: macbox create [--macos tahoe|26|latest|26.6.2] [--offline]" ;;
-    esac
-    shift
-  done
-  vm_exists && die "the VM $MACBOX_VM exists already ($VMDIR)"
-  [ -n "$(build_id)" ] || die "no Reims build yet: macbox build"
-  container_start
-  say "== creating $MACBOX_VM: macOS $macos from Apple, $MACBOX_CPUS vCPUs, $MACBOX_MEMORY, a $MACBOX_DISK_SIZE disk"
-  ctl create "$MACBOX_VM" --macos "$macos" "${offline[@]}" --cpus "$MACBOX_CPUS" --memory "$MACBOX_MEMORY" \
-    --disk-size "$MACBOX_DISK_SIZE" --resolution "$(resolution)" --refresh "$MACBOX_REFRESH" \
-    --borderless true --audio false --logs true --ssh-port 0 --mac "$(cat "$RUN/mac")"
-  ctl set "$MACBOX_VM" --network false --extra-args "$(qemu_extra)" \
-    --video-acceleration=false --env SDL_VIDEO_DRIVER=wayland --env XDG_RUNTIME_DIR=/tmp/xdg --env REIMS_VGPU_STATS=1 >/dev/null
-  say "created. Next: macbox up, then open the screen and install macOS (macbox next shows each step)."
-}
 
-cmd_up() {
-  need_init
-  vm_exists || die "no VM yet: macbox create"
-  rm -f "$RUN/stopping"
-  container_start
-  local wd sw=()
-  if [ "$MACBOX_VIEW_SWITCH" = on ]; then
-    # Both places run, and the window moves between them (view_move).
-    wd=$(stream_socket)
-    [ "$(view)" = local ] && in_c test -S /tmp/host-wayland/wayland-0 && wd=/tmp/host-wayland/wayland-0
-    vm_running || echo "$wd" >"$RUN/compositor"
-    sw=(--env "REIMS_VGPU_WINDOW_COMPOSITOR_FILE=$RUN/compositor")
-  elif in_c test -S /tmp/host-wayland/wayland-0; then
-    wd=/tmp/host-wayland/wayland-0
-    in_c mkdir -p -m 700 /tmp/xdg   # the window's XDG_RUNTIME_DIR (vm.toml), which sway makes otherwise
-  else
-    wd=$(in_c "$REPO/src/container/display-up.sh" | sed -n 's/^WAYLAND_DISPLAY=//p')
-  fi
-  # Switched off again: Reims connects as before (an empty value is unset).
-  [ ${#sw[@]} -eq 0 ] && grep -q REIMS_VGPU_WINDOW_COMPOSITOR_FILE "$VMDIR/vm.toml" 2>/dev/null &&
-    sw=(--env "REIMS_VGPU_WINDOW_COMPOSITOR_FILE=")
-  if ! vm_running; then
-    ctl set "$MACBOX_VM" --env "WAYLAND_DISPLAY=$wd" "${sw[@]}" --extra-args "$(qemu_extra)" >/dev/null
-    apply_tuning
-    ctl start "$MACBOX_VM"
-  fi
-  local pid; pid=$(qemu_pid)
-  if [ -n "$MACBOX_CPUSET" ] && [ -n "$pid" ]; then
-    taskset -apc "$MACBOX_CPUSET" "$pid" >/dev/null 2>&1 || warn "couldn't pin QEMU to $MACBOX_CPUSET (taskset); it runs unpinned"
-  fi
-  if [ "$wd" = /tmp/host-wayland/wayland-0 ]; then say "macOS is up in a window on this desktop (click into it to capture the keyboard; Ctrl+Alt+Super releases it)"
-  else say "macOS is up. Screen: http://127.0.0.1:$MACBOX_SCREEN_PORT/ (local only; see docs/setup.md to reach it from elsewhere)"; fi
-  say "SSH: ssh $MACBOX_SSH_HOST (once Remote Login is on)"
-}
+def say(*a):
+    print(*a, file=sys.stderr, flush=True)
 
-cmd_down() {
-  touch "$RUN/stopping"
-  if vm_running; then
-    guest 'sudo -n shutdown -h now' >/dev/null 2>&1 || ctl stop "$MACBOX_VM" >/dev/null 2>&1 || true
-    local _
-    for _ in $(seq 60); do vm_running || break; sleep 2; done
-    vm_running && ctl stop "$MACBOX_VM" --force >/dev/null 2>&1 || true
-  fi
-  $DOCKER rm -f "$C" >/dev/null 2>&1 || true
-  say "macOS VM down"
-}
 
-cmd_status() {
-  if ! container_up; then say "container: stopped"; return 0; fi
-  say "container: running ($C)"
-  ctl list | sed 's/^/  /'
-  local pid; pid=$(qemu_pid)
-  [ -n "$pid" ] && ps -o pid,pcpu,rss,etime -p "$pid" | sed 's/^/  /'
-  if [ "$MACBOX_VIEW_SWITCH" = on ]; then
-    [ "$(cat "$RUN/compositor.on" 2>/dev/null)" = /tmp/host-wayland/wayland-0 ] &&
-      say "  view: local (a window on the host's desktop; macbox view stream moves it, no restart)" ||
-      { say "  view: stream, http://127.0.0.1:$MACBOX_SCREEN_PORT/ (macbox view local moves it, no restart)"; in_c "$REPO/src/container/stream-up.sh" status | sed 's/^/  /'; }
-  else
-  in_c test -S /tmp/host-wayland/wayland-0 && say "  view: local (a window on the host's desktop)" ||
-    { say "  view: stream, http://127.0.0.1:$MACBOX_SCREEN_PORT/"; in_c "$REPO/src/container/stream-up.sh" status | sed 's/^/  /'; }
-  fi
-  say "  build: $(build_id)$(tuning_on && echo ', GPU tuning on' || echo ', GPU tuning off')"
-  say "  coherent: $(coherent_state)"
-  say "  screen: $(resolution)"
-  ssh_ok && say "  ssh $MACBOX_SSH_HOST: ok" || say "  ssh $MACBOX_SSH_HOST: no answer"
-}
+def docker(*a, check=True, **kw):
+    kw.setdefault("capture_output", True)
+    r = subprocess.run(["docker", *map(str, a)], text=True, **kw)
+    if check and r.returncode:
+        raise Fail(f"docker {a[0]}: {(r.stderr or r.stdout or '').strip()[-800:]}")
+    return r
 
-cmd_next() {  # where the setup stands, and the next step
-  local step
-  step() { printf '  [%s] %s\n' "$1" "$2"; }
-  [ -f "$CONF" ] || { step " " "macbox init"; return; }; step x "config"
-  image_built && [ -n "$(build_id)" ] || { step " " "macbox build"; return; }; step x "build $(build_id)"
-  vm_exists || { step " " "macbox create"; return; }; step x "VM $MACBOX_VM"
-  vm_running || { step " " "macbox up"; return; }; step x "running"
-  if ! ssh_ok; then
-    step " " "install macOS and turn on SSH, in the VM's screen (docs/setup.md, steps 5 to 8):"
-    say "        1. Disk Utility: erase \"QEMU HARDDISK Media\" as APFS; quit it; Reinstall macOS (30 to 60 min)."
-    say "        2. Before the first desktop, set Metal's error mode from Recovery: macbox boot-picker on,"
-    say "           restart into the Recovery entry, open Utilities > Terminal, then: macbox recovery-fix --ssh"
-    say "        3. Setup Assistant: an admin user named $MACBOX_GUEST_USER, no Apple Account needed."
-    say "        4. Without --ssh in step 2: in the desktop, open Terminal, then: macbox ssh-bootstrap"
-    say "        An agent can do all of it with macbox screenshot / click / type / key / click-text."
-    return
-  fi
-  step x "ssh $MACBOX_SSH_HOST"
-  guest 'test -x ~/.macbox/macbox-guest' 2>/dev/null || { step " " "macbox provision"; return; }
-  guest '~/.macbox/macbox-guest doctor' 2>/dev/null | sed 's/^/        /' || true
-  guest 'xcode-select -p 2>/dev/null | grep -q Xcode.app' || { step " " "macbox xcode <Xcode_*.xip downloaded from developer.apple.com>"; return; }
-  step x "Xcode"
-  guest '~/.macbox/macbox-guest pool list' >/dev/null 2>&1 && step x "simulator pool" || { step " " "macbox pool"; return; }
-  grep -q "\"id\": *\"$MACBOX_T3_HOST_ID\"" "$MACBOX_T3_SETTINGS" 2>/dev/null && step x "T3 Code device host" || step " " "macbox t3 register (if you use T3 Code)"
-  command -v mac-sim >/dev/null && step x "agent tools" || step " " "macbox agents install"
-}
 
-cmd_gui() {  # screenshot / click / type / key / scroll / wait, through QMP in the container
-  container_up || die "the container isn't running: macbox up"
-  local sub=$1; shift
-  local e=(-e "VM_QMP=$VMDIR/qmp.sock" -e "VM_RESOLUTION_FILE=$RUN/resolution" -e "VM_SHOTS=$MACBOX_HOME/shots")
-  mkdir -p "$MACBOX_HOME/shots"
-  case "$sub" in
-    shot|wait)
-      local out="${1:-$MACBOX_HOME/shots/screen.png}" tmp="$MACBOX_HOME/shots/.shot-$$.png"
-      if [ "$sub" = wait ]; then $DOCKER exec "${e[@]}" "$C" python3 "$REPO/src/lib/vmctl.py" wait "${2:-60}" "$tmp"
-      else $DOCKER exec "${e[@]}" "$C" python3 "$REPO/src/lib/vmctl.py" shot "$tmp"; fi
-      mv -f "$tmp" "$out"; say "$out" ;;
-    type)
-      if [ "${1:-}" = - ]; then $DOCKER exec -i "${e[@]}" "$C" python3 "$REPO/src/lib/vmctl.py" type -
-      else $DOCKER exec "${e[@]}" "$C" python3 "$REPO/src/lib/vmctl.py" type "$@"; fi ;;
-    *) $DOCKER exec "${e[@]}" "$C" python3 "$REPO/src/lib/vmctl.py" "$sub" "$@" ;;
-  esac
-}
+def available_mb():
+    return int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) >> 10
 
-cmd_recovery_fix() {  # types into Recovery's Terminal (focused): the Metal error-mode line, or with
-  # --ssh / --user, src/lib/recovery-setup.sh (that, plus first-boot SSH and the keyboard type)
-  local mode=
-  case "${1:-}" in
-    "") ;;
-    --ssh|--user) mode=${1#--} ;;
-    *) die "usage: macbox recovery-fix [--ssh|--user]" ;;
-  esac
-  if [ -z "$mode" ]; then
-    say "typing into the VM: the Metal error-mode line (Recovery > Utilities > Terminal must be in front)"
-    printf '%s\n' 'cd /Volumes/*Data/Library/Preferences && defaults write "$PWD/.GlobalPreferences" METAL_ERROR_MODE -int 5 && chmod 644 .GlobalPreferences.plist && reboot' |
-      cmd_gui type -
-    cmd_gui key ret
-    say "the VM restarts if every step worked; then pick macOS in the picker (macbox boot-picker off hides it again)"
-    return
-  fi
-  [ -f "$KEY.pub" ] || die "no key: macbox init"
-  local script=/tmp/macbox-setup.sh
-  say "typing into the VM (Recovery > Utilities > Terminal must be in front): $script, about four minutes"
-  printf '%s\n' "cat > $script" | cmd_gui type -
-  cmd_gui key ret
-  { printf 'MACBOX_USER=%s\nMACBOX_KEY=%s\nMACBOX_MKUSER=%s\n' "$MACBOX_GUEST_USER" "'$(cat "$KEY.pub")'" "$([ "$mode" = user ] && echo 1 || echo 0)"
-    sed -e 's/^[[:space:]]*//' -e '/^#/d' -e '/^$/d' "$REPO/src/lib/recovery-setup.sh"
-  } | cmd_gui type -
-  cmd_gui key ret
-  cmd_gui key ctrl-d
-  printf '%s\n' "bash $script && reboot" | cmd_gui type -
-  cmd_gui key ret
-  if [ "$mode" = user ]; then
-    say "it asks for $MACBOX_GUEST_USER's password twice, in the VM: type it there (or macbox type - and macbox key ret)"
-  fi
-  say "the VM restarts if every step worked; pick macOS in the picker. After Setup Assistant: ssh $MACBOX_SSH_HOST true"
-}
 
-cmd_ssh_bootstrap() {  # types into the desktop's Terminal: this host's key, then Remote Login on
-  [ -f "$KEY.pub" ] || die "no key: macbox init"
-  local line
-  line="mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '$(cat "$KEY.pub")' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && sudo launchctl enable system/com.openssh.sshd; sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null; echo macbox-ssh-done"
-  say "typing into the VM's Terminal (it must be in front): the SSH key, then Remote Login on; sudo asks for $MACBOX_GUEST_USER's password there"
-  printf '%s\n' "$line" | cmd_gui type -
-  cmd_gui key ret
-  say "type the password in the VM (or: macbox type - <<<'password', then macbox key ret). Then: ssh $MACBOX_SSH_HOST true"
-  say "if Remote Login stays off: System Settings > General > Sharing > Remote Login"
-}
+def stalled():
+    f = Path("/proc/pressure/memory")
+    return float(f.read_text().split("full avg10=")[1].split()[0]) if f.exists() else 0.0
 
-cmd_provision() {
-  [[ "$MACBOX_SIM_PREFIX$MACBOX_POOL" != *$'\n'* ]] || die "MACBOX_SIM_PREFIX and MACBOX_POOL must each fit on one line"
-  ssh_ok || die "ssh $MACBOX_SSH_HOST doesn't answer: macbox next"
-  [ -x "$REPO/src/guest/macbox-guest" ] || die "src/guest/macbox-guest is missing from this checkout"
-  say "== copying src/guest/ to ~/.macbox on the Mac"
-  guest 'mkdir -p ~/.macbox'
-  tar -C "$REPO/src/guest" -cf - . | guest 'tar -C ~/.macbox -xf -'
-  # The guest side's settings. macbox-guest reads the lines itself, without a shell, so no %q: its load_env takes the
-  # value between the quotes as it is.
-  printf 'MACBOX_SIM_PREFIX="%s"\nMACBOX_POOL="%s"\n' "$MACBOX_SIM_PREFIX" "$MACBOX_POOL" | guest 'cat > ~/.macbox/config.env'
-  local subs=("$@"); [ ${#subs[@]} -gt 0 ] || subs=(base tools "stream-settings install")
-  local s
-  for s in "${subs[@]}"; do
-    say "== macbox-guest $s"
-    if [ "$s" = base ]; then ssh -t "$MACBOX_SSH_HOST" "~/.macbox/macbox-guest base"
-    else guest "~/.macbox/macbox-guest $s"; fi
-  done
-}
 
-cmd_xcode() {
-  local xip=${1:-}
-  ssh_ok || die "ssh $MACBOX_SSH_HOST doesn't answer"
-  if [ -z "$xip" ]; then guest '~/.macbox/macbox-guest xcode status'; return; fi
-  [ -f "$xip" ] || die "no file $xip (download Xcode's .xip from https://developer.apple.com/download/all/, signed in with any Apple Account)"
-  local name; name=$(basename "$xip")
-  say "== copying $name to the Mac"
-  # Not ~/Downloads: over SSH, macOS keeps it private unless "Allow full disk access for remote users" is on.
-  guest 'mkdir -p ~/.macbox/downloads'
-  scp -q "$xip" "$MACBOX_SSH_HOST:.macbox/downloads/$name"
-  guest "~/.macbox/macbox-guest xcode ~/.macbox/downloads/$(printf '%q' "$name")"
-  guest '~/.macbox/macbox-guest runtime'
-}
+@contextlib.contextmanager
+def lock(name, waiting=None, wait=True):
+    """Yields whether it is held: always, unless wait is False"""
+    HOME.mkdir(parents=True, exist_ok=True)
+    with open(HOME / f".{name}.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if not wait:
+                yield False
+                return
+            if waiting:
+                say(waiting)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield True
 
-cmd_disk() {  # the system disk on NVMe (faster) once macOS is installed
-  case "${1:-}" in
-    nvme|ahci)
-      vm_running && die "the VM is running: macbox down first"
-      container_start
-      [ "$1" = nvme ] && { ctl eject "$MACBOX_VM" >/dev/null 2>&1 || true; }
-      ctl set "$MACBOX_VM" --disk-controller "$1"
-      say "the system disk is on $1 from the next macbox up" ;;
-    *) die "usage: macbox disk nvme|ahci" ;;
-  esac
-}
 
-cmd_t3() {
-  local sub=${1:-status}
-  case "$sub" in
-    register|unregister|status)
-      python3 - "$sub" "$MACBOX_T3_SETTINGS" "$MACBOX_T3_HOST_ID" "$MACBOX_SSH_HOST" <<'EOF'
-import json, os, shutil, sys, time
-sub, path, hid, target = sys.argv[1:]
-try:
-    s = json.load(open(path))
-except FileNotFoundError:
-    if sub != "register": print("no T3 Code settings at", path); sys.exit(0)
-    s = {}
-hosts = s.setdefault("deviceHosts", [])
-mine = [h for h in hosts if h.get("id") == hid]
-if sub == "status":
-    print("T3 device host:", json.dumps(mine[0]) if mine else "not registered"); sys.exit(0)
-if sub == "register":
-    entry = {"kind": "ssh", "id": hid, "label": f"macbox ({target})", "target": target}
-    if mine == [entry]: print("T3 device host", hid, "already registered"); sys.exit(0)
-    hosts[:] = [h for h in hosts if h.get("id") != hid] + [entry]
-else:
-    if not mine: print("not registered"); sys.exit(0)
-    hosts[:] = [h for h in hosts if h.get("id") != hid]
-if os.path.exists(path): shutil.copy2(path, f"{path}.bak-macbox-{time.strftime('%Y%m%d-%H%M%S')}")
-os.makedirs(os.path.dirname(path), exist_ok=True)
-tmp = path + ".tmp"
-json.dump(s, open(tmp, "w"), indent=2); os.replace(tmp, path)
-print(("registered" if sub == "register" else "removed"), "T3 device host", hid, "->", "ssh", target, "in", path)
-EOF
-      [ "$sub" = register ] && say "T3 reloads it by itself. Open the Device panel once (T3 installs its device hub on the Mac), then: macbox t3 fix-hub" || true ;;
-    fix-hub) ssh_ok || die "ssh $MACBOX_SSH_HOST doesn't answer"; guest "~/.macbox/macbox-guest t3-hub ${2:-}" ;;
-    *) die "usage: macbox t3 register|unregister|status|fix-hub [version]" ;;
-  esac
-}
+@contextlib.contextmanager
+def slot():
+    """One of BUILDS places to build in: more at once finish later than one after another, and take the memory of phones"""
+    said = False
+    while True:
+        for i in range(BUILDS):
+            with lock(f"slot-{i}", wait=False) as mine:
+                if mine:
+                    yield
+                    return
+        if not said:
+            say(f"{BUILDS} builds are running on this machine: waiting for one to end")
+            said = True
+        time.sleep(1)
 
-cmd_agents() {
-  local sub=${1:-install} bin="$HOME/.local/bin" f n
-  case "$sub" in
-    install)
-      mkdir -p "$bin"
-      for f in "$REPO"/src/sims/bin/* "$REPO"/src/skills/*/bin/*; do [ -f "$f" ] && ln -sfn "$f" "$bin/$(basename "$f")"; done
-      ln -sfn "$REPO/macbox" "$bin/macbox"
-      for d in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
-        mkdir -p "$d"
-        for f in "$REPO"/src/skills/*/; do
-          n=$(basename "$f")
-          if [ -e "$d/$n" ] && [ ! -L "$d/$n" ]; then warn "$d/$n exists and isn't macbox's link; left as it is"; continue; fi
-          ln -sfn "${f%/}" "$d/$n"
-        done
-      done
-      if [ -d "$REPO/src/sims/systemd" ] && command -v systemctl >/dev/null; then
-        mkdir -p "$HOME/.config/systemd/user"
-        for f in "$REPO"/src/sims/systemd/*; do ln -sfn "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
-        systemctl --user daemon-reload
-        systemctl --user enable --now mac-sim-idle.timer >/dev/null 2>&1 || warn "couldn't enable mac-sim-idle.timer"
-      fi
-      # The "Simulators" section, between its markers, into the agents' global instructions.
-      for f in "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md"; do
-        [ -d "$(dirname "$f")" ] || continue
-        [ -f "$f" ] && cp -p "$f" "$f.bak-macbox"
-        python3 - "$f" "$REPO/src/agents/simulators-snippet.md" <<'PY'
-import re, sys
-path, snip = sys.argv[1], open(sys.argv[2]).read().strip() + "\n"
-try: old = open(path).read()
-except FileNotFoundError: old = ""
-pat = re.compile(r"<!-- macbox:simulators begin -->.*?<!-- macbox:simulators end -->\n?", re.S)
-new = pat.sub(lambda m: snip, old) if pat.search(old) else (old.rstrip("\n") + "\n\n" if old.strip() else "") + snip
-open(path, "w").write(new)
-PY
-        say "instructions: the Simulators section in $f"
-      done
-      say "linked: $(ls "$REPO/src/sims/bin" "$REPO"/src/skills/*/bin 2>/dev/null | grep -v -e : -e '^$' | tr '\n' ' ')macbox -> $bin"
-      say "skills: $(ls "$REPO/src/skills" | tr '\n' ' ')-> ~/.claude/skills, ~/.agents/skills"
-      say "Claude Code hook (optional): src/agents/README.md" ;;
-    uninstall)
-      for f in "$REPO"/src/sims/bin/* "$REPO"/src/skills/*/bin/* "$REPO/macbox"; do n=$(basename "$f"); [ "$(readlink "$bin/$n" 2>/dev/null)" = "$f" ] && rm -f "$bin/$n"; done
-      for d in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
-        for f in "$REPO"/src/skills/*/; do n=$(basename "$f"); [ "$(readlink "$d/$n" 2>/dev/null)" = "${f%/}" ] && rm -f "$d/$n"; done
-      done
-      if [ -d "$REPO/src/sims/systemd" ] && command -v systemctl >/dev/null; then
-        systemctl --user disable --now mac-sim-idle.timer >/dev/null 2>&1 || true
-        for f in "$REPO"/src/sims/systemd/*; do n=$(basename "$f"); [ "$(readlink "$HOME/.config/systemd/user/$n" 2>/dev/null)" = "$f" ] && rm -f "$HOME/.config/systemd/user/$n"; done
-        systemctl --user daemon-reload
-      fi
-      say "removed macbox's links" ;;
-    *) die "usage: macbox agents install|uninstall" ;;
-  esac
-}
 
-coherent_state() {
-  if ! tuning_on; then echo "off (GPU tuning is off)"
-  elif ! coherent_on; then echo "off (MACBOX_COHERENT=on to turn it on)"
-  elif [ -e "$RUN/coherent/coherent.running" ] && ! vm_running; then
-    echo "on, but held off: the last coherent run did not end well (macbox coherent reset)"
-  else echo "on"; fi
-}
-cmd_coherent() {  # Coherent's crash guard (docs/performance.md)
-  case "${1:-status}" in
-    status) say "coherent: $(coherent_state)"
-      [ -s "$RUN/coherent/coherent.running" ] && say "  guard: $(cat "$RUN/coherent/coherent.running")"
-      grep -h "coherent pages\|census:" "$VMDIR/logs/qemu.log" 2>/dev/null | tail -3 | sed 's/^/  /' || true ;;
-    reset)
-      vm_running && die "the VM is running: macbox down first"
-      rm -f "$RUN/coherent/coherent.running"
-      say "the guard is cleared: the next macbox up tries Coherent again" ;;
-    *) die "usage: macbox coherent [status|reset]" ;;
-  esac
-}
+# -- the checkout
 
-cmd_bench() {  # the scaling, regression and A/B suite (src/bench/README.md)
-  case "${1:-}" in
-    compare|chart|report|tools|check|"") ;;
-    *) [ "${DRY:-0}" = 1 ] || { vm_running || die "the VM is not running: macbox up first (DRY=1 runs the suite against stubs)"; ssh_ok || die "ssh $MACBOX_SSH_HOST doesn't answer"; } ;;
-  esac
-  BENCH_QEMU_PID="$(qemu_pid)" BENCH_BUILD_ID="$(build_id)" BENCH_RUN="$RUN" BENCH_QEMU_LOG="$VMDIR/logs/qemu.log" \
-    BENCH_SSH="$MACBOX_SSH_HOST" BENCH_HOME="$MACBOX_HOME" exec "$REPO/src/bench/run" "$@"
-}
+def git(d, *a):
+    r = subprocess.run(["git", "-C", str(d), *a], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
 
-cmd_backup() {
-  local name=${1:?usage: macbox backup <name>} b="$MACBOX_HOME/backups/$1" disk
-  vm_running && die "the VM is running: macbox down first"
-  disk=$(readlink -f "$VMDIR/$(sed -n 's/^disk = "\(.*\)"/\1/p' "$VMDIR/vm.toml")")
-  [ -e "$b" ] && die "$b exists"
-  mkdir -p "$b"
-  cp --reflink=auto --sparse=always "$disk" "$b/$(basename "$disk")"
-  cp -p "$VMDIR"/{OVMF_VARS.fd,vm.toml} "$b/"
-  cp -p "$VMDIR"/opencore.* "$b/" 2>/dev/null || true
-  build_id >"$b/qemu-current"
-  say "backup: $b (restore: macbox down, copy the files back into $VMDIR)"
-}
 
-cmd_help() {
-  cat <<EOF
-macbox: a full macOS VM with GPU acceleration, Xcode, iOS Simulators and T3 Code, on Linux + Docker
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:24] or "app"
 
-Setup (docs/setup.md):
-  macbox init                 config ($CONF), an SSH key and the ssh alias $MACBOX_SSH_HOST
-  macbox doctor               check the host
-  macbox build [--upstream] [--no-switch]   build the image, Reims vGPU + metal2vulkan + QEMU
-                              --upstream: no patches. --no-switch: keep the active QEMU and tools
-  macbox create [--macos tahoe] [--offline]   a new VM; macOS downloads from Apple
-  macbox next                 where the setup stands, and the next step
-  macbox recovery-fix [--ssh|--user]   type the Metal error-mode line into Recovery's Terminal;
-                              --ssh: also SSH at first boot (no ssh-bootstrap) and the keyboard type;
-                              --user: also the admin user, made offline (experimental)
-  macbox boot-picker on|off   OpenCore's boot picker (to reach Recovery)
-  macbox ssh-bootstrap        type the SSH key + Remote Login line into the desktop's Terminal
-  macbox provision [step...]  copy src/guest/ to the Mac and run it (default: base tools stream-settings)
-  macbox xcode <file.xip>     install Xcode and the iOS Simulator runtime
-  macbox disk nvme            the system disk on NVMe (faster), once macOS is installed
-  macbox pool [create|list|delete]   the iOS Simulator pool
-  macbox t3 register|status|unregister|fix-hub   T3 Code's Device panel
-  macbox agents install|uninstall    mac-sim, sim-fps, android-sim, the skills, the idle timer
 
-Day to day:
-  macbox up | down | status | logs [qemu|selkies|sway]
-  macbox view local|stream    the VM's window on this desktop, or in the browser stream (a restart;
-                              none with MACBOX_VIEW_SWITCH=on)
-  macbox stream selkies|novnc
-  macbox resolution WxH       macOS's screen size (restarts a running VM)
-  macbox ssh [command]
-  macbox screenshot [out.png] | click X Y [right|double] | move X Y | scroll X Y N
-  macbox type TEXT|-  |  key COMBO...  |  wait SECONDS [out.png]
-  macbox find TEXT | click-text TEXT [--nth N] [--right|--double] | wait-text SECONDS TEXT   (OCR)
-  macbox coherent [status|reset]   Coherent's crash guard (MACBOX_COHERENT=auto|on|off)
-  macbox video-kexts          reims-util's video kexts into OpenCore (for MACBOX_VIDEO=on)
-  macbox backup <name>
-  macbox bench scale|idle|lifecycle|soak|build|panel|ab|golden|seed|cleanup|compare|chart|report|tools|check
-                              the scaling, regression and A/B suite (src/bench/README.md)
-EOF
-}
+def short(text):
+    return hashlib.sha256(str(text).encode()).hexdigest()[:4]
 
-sub=${1:-help}; [ $# -gt 0 ] && shift
-case "$sub" in
-  init) cmd_init ;;
-  doctor) cmd_doctor ;;
-  build) cmd_build "$@" ;;
-  create) cmd_create "$@" ;;
-  up) cmd_up ;;
-  down) cmd_down ;;
-  status) cmd_status ;;
-  next) cmd_next ;;
-  logs)
-    case "${1:-qemu}" in
-      qemu) tail -n "${2:-50}" "$VMDIR/logs/qemu.log" ;;
-      *) tail -n "${2:-50}" "$LOGS/$1.log" ;;
-    esac ;;
-  view)
-    case "${1:-}" in
-      "") say "view: $(view)" ;;
-      local|stream)
-        if [ "$MACBOX_VIEW_SWITCH" = on ] && vm_running; then view_move "$1"
-        else echo "$1" >"$RUN/view"; if container_up; then cmd_down; cmd_up; fi; fi ;;
-      *) die "usage: macbox view [local|stream]" ;;
-    esac ;;
-  stream) container_up || die "the container isn't running"; in_c "$REPO/src/container/stream-up.sh" "${1:-status}" ;;
-  resolution)
-    [[ "${1:-}" =~ ^[0-9]+x[0-9]+$ ]] || die "usage: macbox resolution WIDTHxHEIGHT"
-    echo "$1" >"$RUN/resolution"
-    if vm_running; then cmd_down; container_start; ctl set "$MACBOX_VM" --resolution "$1" >/dev/null; cmd_up
-    elif container_up; then ctl set "$MACBOX_VM" --resolution "$1" >/dev/null
-    else say "applies at the next macbox up"; fi ;;
-  ssh) exec ssh "$MACBOX_SSH_HOST" "$@" ;;
-  screenshot) cmd_gui shot "$@" ;;
-  click|move|scroll|type|key|find|click-text|wait-text) cmd_gui "$sub" "$@" ;;
-  wait) cmd_gui wait "${2:-}" "${1:-60}" ;;
-  recovery-fix) cmd_recovery_fix "$@" ;;
-  boot-picker)
-    case "${1:-}" in
-      on) container_start; ctl update-opencore "$MACBOX_VM" --boot-selection ;;
-      off) container_start; ctl update-opencore "$MACBOX_VM" --boot-selection=false ;;
-      *) die "usage: macbox boot-picker on|off" ;;
-    esac ;;
-  ssh-bootstrap) cmd_ssh_bootstrap ;;
-  provision) cmd_provision "$@" ;;
-  xcode) cmd_xcode "$@" ;;
-  disk) cmd_disk "$@" ;;
-  pool) ssh_ok || die "ssh $MACBOX_SSH_HOST doesn't answer"; guest "MACBOX_SIM_PREFIX=$(printf '%q' "$MACBOX_SIM_PREFIX") MACBOX_POOL=$(printf '%q' "$MACBOX_POOL") ~/.macbox/macbox-guest pool ${1:-create}" ;;
-  t3) cmd_t3 "$@" ;;
-  agents) cmd_agents "$@" ;;
-  coherent) cmd_coherent "$@" ;;
-  video-kexts) cmd_video_kexts "$@" ;;
-  backup) cmd_backup "$@" ;;
-  bench) cmd_bench "$@" ;;
-  help|-h|--help) cmd_help ;;
-  *) cmd_help >&2; exit 2 ;;
-esac
+
+def native(d):
+    """Is this folder's package an Expo or React Native app?"""
+    try:
+        pkg = json.loads((d / "package.json").read_text())
+        return bool({"expo", "react-native"} & {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}.keys())
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
+class Checkout:
+    """The app in a folder. `project` is the same for every worktree of a repository, `name` is this one's own."""
+
+    def __init__(self, where):
+        self.dir = Path(where).resolve()
+        if not self.dir.is_dir():
+            raise Fail(f"{where} is no folder")
+        self.root = Path(git(self.dir, "rev-parse", "--show-toplevel") or self.dir)
+        self.rel = self.dir.relative_to(self.root)
+        common = git(self.dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        repo = Path(common).parent if common else self.root
+        self.name = f"{slug(self.root.name)}-{short(self.dir)}"
+        self.project = f"{slug(repo.name)}-{short(f'{repo}/{self.rel}')}"
+
+    @property
+    def js(self):
+        return native(self.dir)
+
+    @property
+    def expo(self):
+        return self.js and '"expo"' in (self.dir / "package.json").read_text()
+
+    # what x86sim dev builds; a package without an app can still be tested
+    KINDS = ("*.xcodeproj", "*.xcworkspace", "Package.swift", "project.yml", "Project.swift", "pubspec.yaml", "*.csproj", "Cargo.toml", "Cartfile")
+
+    def check(self):
+        """Says at once, before a phone starts, that there is no app in this folder, and where there is one"""
+        if self.js or any(p for k in self.KINDS for p in self.dir.glob(k)):
+            return
+        listed = git(self.dir, "ls-files", "-co", "--exclude-standard").splitlines()
+        near = {Path(f).parent for f in listed if Path(f).name == "package.json"}
+        near = {d for d in near if native(self.dir / d)}
+        near |= {q.parent for f in listed for q in Path(f).parents if q.suffix == ".xcodeproj" and "Pods" not in q.parts and q.parent.name != "ios"}
+        near |= {Path(f).parent for f in listed if Path(f).name == "xtool.yml"}
+        raise Fail(f"no iOS app in {self.dir}: no Expo or React Native package.json, Xcode project or Package.swift"
+                   + (". There is one in: " + ", ".join(sorted(map(str, near))[:8]) if near else " (macbox new NAME makes one)"))
+
+    def tracked(self, path):
+        return bool(git(self.dir, "ls-files", "--", path))
+
+
+# -- iPhones
+
+def running(kind="phone"):
+    out = docker("ps", "--filter", f"label=macbox={kind}", "--format", "{{.Names}}").stdout
+    return {n.removeprefix("macbox-") for n in out.split()}
+
+
+class Phone:
+    def __init__(self, name):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", name):
+            raise Fail(f"phone name {name!r}: lower-case letters, digits and dashes")
+        self.name, self.box, self.dir = name, f"macbox-{name}", NET / name
+
+    def note(self, key, value=None):
+        f = self.dir / key
+        if value is None:
+            return f.read_text().strip() if f.exists() else ""
+        f.write_text(value)
+
+    def used(self):
+        with contextlib.suppress(FileNotFoundError):
+            os.utime(self.dir / "use")
+
+    def x(self, *a, check=True, capture=True, on=True, stdin=subprocess.DEVNULL):
+        """An x86Sim command in the phone's container"""
+        self.used()
+        if not (self.dir / "alive").exists():
+            raise Fail(self.gone())
+        r = subprocess.run(["docker", "exec", "-i", self.box, "x86sim", *(["--phone", "phone"] if on else []), *map(str, a)],
+                           text=True, stdin=stdin, capture_output=capture)
+        if r.returncode and ("No such container" in (r.stderr or "") or not self.up()):
+            raise Fail(self.gone())
+        if check and r.returncode:
+            raise Fail(((r.stdout or "") + (r.stderr or "")).strip()[-1500:] or f"{a[0]} failed (exit {r.returncode})")
+        return r
+
+    def up(self):
+        return self.name in running()
+
+    def gone(self):
+        why = self.note("ended")
+        return f"no iPhone here ({self.name})" + (f": it ended because {why}" if why else "") + ". Start it: macbox run (with an app) or macbox up"
+
+    def start(self, slim=False, image="macbox:phone", where=""):
+        """Boots it, unless it runs. The container's own supervisor (image/supervise.py) does the rest."""
+        if self.up():
+            return self.used()
+        if docker("image", "inspect", image, check=False).returncode:
+            raise Fail(f"there is no saved phone {image.removeprefix('macbox-saved:')!r} (macbox ls)" if "saved" in image else "macbox is not set up: macbox setup")
+        with lock("admit"):
+            # those still booting have not taken their memory yet
+            booting = [n for n in running() if not (NET / n / "ready").exists()]
+            free, need = available_mb() - PHONE_MB * len(booting), PHONE_MB + RESERVE_MB
+            if free < need or stalled() > STALLED:
+                raise Fail(f"no room for another iPhone: {free} MB of memory available, {need} needed"
+                           f"{', and the machine is short of memory right now' if stalled() > STALLED else ''}. "
+                           f"In use: {', '.join(sorted(running())) or 'none'} (macbox ls; macbox -p NAME down for one of yours)")
+            docker("rm", "-f", self.box, check=False)
+            shutil.rmtree(self.dir, ignore_errors=True)
+            self.dir.mkdir(parents=True)
+            self.dir.chmod(0o777)       # the phone's user has another id on this host; NET itself is only ours
+            self.note("use", "")
+            self.note("where", where)
+            run, tmp = "uid=1000,gid=1000", "/run/user/1000"
+            docker("run", "-d", "--rm", "--name", self.box, "--label", "macbox=phone", "--init", "--hostname", "phone",
+                   "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                   "--security-opt", f"seccomp={seccomp()}", "--network", os.environ.get("MACBOX_NETWORK", "bridge"),
+                   "--memory", f"{PHONE_CAP}g", "--memory-swap", f"{PHONE_CAP}g", "--oom-score-adj", "1000", "--cpus", "8",
+                   "--cpu-shares", "512", "--pids-limit", "3000", "--shm-size", "256m", "--device", "/dev/dri/renderD128",
+                   # the ring of finished frames, in memory: on a disk its write-back stops the screen for seconds
+                   "--tmpfs", f"{tmp}:size=256m,mode=700,{run}", "--tmpfs", f"/work/tmp:size=512m,{run}",
+                   "--mount", f"type=tmpfs,destination={ANGELS},tmpfs-mode=1777", "-e", f"ANGELS={ANGELS}",
+                   "-v", f"{HOME}/x86sim:/work/data/app:ro", "-v", f"{HOME}/runtimes:/work/data/runtimes:ro",
+                   "-v", f"{HOME}/aot:/work/cache/{AOT}:ro", "-v", f"{HOME}/ocr:/work/.cache/x86sim/ocr:ro",
+                   "-v", f"{HOME}/angels:/macbox/angels:ro", "-v", f"{SRC}/image:/macbox/image:ro", "-v", f"{SRC}/bench:/macbox/bench:ro",
+                   *(["-v", f"{XCTEST}:/macbox/platforms:ro", "-e", "X86SIM_XCTEST_PLATFORMS=/macbox/platforms"] if XCTEST.is_dir() else []),
+                   "-v", f"{NET}:/net", "-v", f"{HOME}/apps:/apps:ro", "-e", f"A64_DROP={DROP}", "-e", f"MACBOX_IDLE={IDLE}",
+                   *(["-e", "MACBOX_SLIM=1"] if slim else []), image, "/macbox/image/supervise.py", "phone", self.name)
+        t = time.time()
+        while not (self.dir / "ready").exists():
+            if (why := self.note("ended")) or not self.up():
+                raise Fail(f"the iPhone did not start: {why or 'its container ended'}")
+            if time.time() - t > 300:
+                raise Fail("the iPhone did not reach its home screen in 5 minutes: macbox doctor")
+            time.sleep(0.1)
+        say(f"iPhone {self.name} is up ({time.time() - t:.0f} s)")
+
+    def link(self, port, sock):
+        """The phone's localhost:PORT is that socket in NET"""
+        tmp = self.dir / f".{port}"
+        with contextlib.suppress(FileNotFoundError):
+            tmp.unlink()
+        tmp.symlink_to(f"/net/{sock}")
+        tmp.rename(self.dir / str(port))
+
+    def stop(self):
+        docker("rm", "-f", self.box, check=False)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def seccomp():
+    """Docker's default profile plus personality(ADDR_NO_RANDOMIZE), without which every process translates 2.8 GB of its
+    own. Under a low inotify limit phones get none: one takes up to 70 of the 128 all of a user's programs share."""
+    f = SRC / "image/seccomp.json"
+    if int(Path("/proc/sys/fs/inotify/max_user_instances").read_text()) >= 512:
+        return f
+    p = json.loads(f.read_text())
+    for rule in p["syscalls"]:
+        rule["names"] = [n for n in rule["names"] if n not in ("inotify_init", "inotify_init1")]
+    out = HOME / "seccomp.json"
+    if not out.exists() or out.read_text() != json.dumps(p):
+        out.write_text(json.dumps(p))
+    return out
+
+
+# -- builds
+
+def dev(*command, mounts=(), cwd="/src", env=(), name=None, log=None):
+    """A command in the toolchain's container. Its root is this user (rootless Docker), so what it writes is ours.
+    The container ends with this program, or before the next one of its name when this one was killed."""
+    name = f"macbox-dev-{name or os.getpid()}"
+    docker("rm", "-f", name, check=False)
+    a = ["run", "--rm", "--init", "--label", "macbox=dev", "--name", name, "--cap-drop", "ALL", "--cap-add", "CHOWN",
+         "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--security-opt", "no-new-privileges", "--security-opt", f"seccomp={seccomp()}",
+         "--memory", f"{BUILD_CAP}g", "--memory-swap", f"{BUILD_CAP}g", "--oom-score-adj", "900", "--cpu-shares", "256",
+         "-v", f"{HOME}/dev:/root", "-v", f"{HOME}/x86sim:/x86sim:ro", "-v", f"{SRC}/image:/macbox/image:ro",
+         "-e", f"XCBUILD_JOBS={max(2, (os.cpu_count() or 4) - 2)}"]
+    for m in mounts:
+        a += ["-v", m]
+    for e in env:
+        a += ["-e", e]
+    a += ["-w", cwd, "macbox:dev", *command]
+    try:
+        if not log:
+            return docker(*a, check=False)
+        with open(log, "a") as f:
+            return docker(*a, check=False, capture_output=False, stdin=subprocess.DEVNULL, stdout=f, stderr=f)
+    except BaseException:
+        docker("rm", "-f", name, check=False)
+        raise
+
+
+def toolchain():
+    stamp = HOME / "dev/.macbox"
+    if not stamp.exists():
+        raise Fail("the iOS toolchain is not installed: macbox setup --xip Xcode_27.xip (from https://developer.apple.com/download/all, "
+                   "a free Apple Account)")
+    return stamp.read_text().strip()
+
+
+class Build:
+    def __init__(self, checkout, kind="debug"):
+        checkout.check()
+        self.c, self.kind = checkout, kind       # debug, release or tests
+        self.base = HOME / "builds" / f"{checkout.project}{'' if kind == 'debug' else '-' + kind}"
+        self.log = self.base / "log"
+        self.at = f"/src/{slug(checkout.project)}"
+
+    def key(self):
+        """What the app is made of. A Debug app loads its JavaScript from Metro, so there it is Expo's fingerprint of the
+        native code: an app built for it serves every later edit, worktree and agent. Otherwise it is every file."""
+        if self.kind != "debug" or not self.c.expo:
+            return self.state()
+        r = dev("/macbox/image/build.sh", "key", mounts=[f"{self.c.root}:{self.at}:ro"], cwd=f"{self.at}/{self.c.rel}")
+        h = r.stdout.strip()
+        return hashlib.sha256(f"{h} {toolchain()} {self.c.project}".encode()).hexdigest()[:16] if r.returncode == 0 and h else None
+
+    def state(self):
+        listed = git(self.c.root, "ls-files", "-co", "--exclude-standard", "-z")
+        files = [self.c.root / f for f in listed.split("\0") if f] if listed else [p for p in self.c.root.rglob("*") if p.is_file()]
+        h = hashlib.sha256(f"{self.kind} {toolchain()} {self.c.project}".encode())
+        for f in sorted(files):
+            with contextlib.suppress(OSError):
+                s = f.lstat()
+                h.update(f"{f.relative_to(self.c.root)} {s.st_size} {s.st_mtime_ns}\n".encode())
+        return h.hexdigest()[:16]
+
+    def app(self, force=False):
+        """The .app's folder in HOME/apps, built if need be"""
+        toolchain()
+        self.base.mkdir(parents=True, exist_ok=True)
+        if self.c.js:
+            self.deps()
+        key = self.key()
+        if key and not force and (hit := kept(key)):
+            say("nothing to compile: the app is built already")
+            return hit
+        with lock(f"build-{self.base.name}", "another build of this project is running: waiting for it"):
+            if key and not force and (hit := kept(key)):
+                return hit
+            with slot():
+                need = 6000 if self.c.js else 3000      # measured peaks: 4.1 GB for an Expo app on 20 cores, 0.45 GB for a small Swift one
+                if (free := available_mb()) < need:
+                    raise Fail(f"this build needs {need} MB of memory, {free} are available (macbox ls shows what macbox uses)")
+                return self.make(key)
+
+    def deps(self):
+        d = self.c.dir
+        if any((p / "node_modules").exists() for p in [d, *d.parents] if p == self.c.root or self.c.root in p.parents):
+            return
+        say("installing the JavaScript packages")
+        self.log.write_text("")
+        for _ in range(2):      # a registry drops a download now and then
+            if not dev("/macbox/image/build.sh", "deps", mounts=[f"{self.c.root}:{self.at}"], cwd=f"{self.at}/{self.c.rel}", log=self.log).returncode:
+                return
+        for p in [d, *d.parents]:       # there was none before: half of one must not pass for all of it
+            if (p / "node_modules").is_dir() and (p == self.c.root or self.c.root in p.parents):
+                wipe(p / "node_modules")
+        raise Fail(f"installing the packages failed:\n{errors(self.log, self.at, self.c.root)}")
+
+    def make(self, key):
+        t, up, work, keep, out = time.time(), self.base / "up", self.base / "work", self.base / "keep", self.base / "out"
+        say(f"building {self.c.dir.name} ({self.kind}; a first build takes minutes, macbox logs build shows it)")
+        docker("rm", "-f", f"macbox-dev-{self.base.name}", check=False)
+        self.move(up, keep)     # of a build that was cut off
+        wipe(up)
+        stamp, last = self.packages(), self.base / "packages"
+        if not last.exists() or last.read_text() != stamp:      # other packages: what their installation left is void
+            for p in list(self.parts(keep)):
+                if not self.compiled(p):
+                    wipe(keep / p)
+            last.write_text(stamp)
+        self.move(keep, up, lambda p: "node_modules" in p.parts)
+        for d in (work, out):
+            wipe_dir(d)
+        up.mkdir(exist_ok=True)
+        self.log.write_text("")
+        vol = f"macbox-{self.base.name}"
+        docker("volume", "rm", vol, check=False)
+        docker("volume", "create", "--driver", "local", "--opt", "type=overlay", "--opt", "device=overlay", "--opt",
+               f"o=lowerdir={self.c.root},upperdir={up},workdir={work}", vol)
+        # x86Sim locks its folder of build logs for one build at a time: with one for each project, several build at once
+        logs = wipe_dir(self.base / "logs")
+        derived = self.base / "derived"
+        derived.mkdir(exist_ok=True)
+        mounts, cwd = [f"{vol}:{self.at}", f"{out}:/out", f"{logs}:/root/.cache/x86sim/dev", f"{derived}:/root/Library/Developer/Xcode/DerivedData", f"{HOME}/runtimes:/root/x86sim/runtimes:ro", *self.links()], f"{self.at}/{self.c.rel}"
+        try:
+            if self.c.expo and not self.c.tracked("ios"):
+                if (self.c.dir / "ios").exists():
+                    raise Fail(f"{self.c.dir}/ios is generated and not in git: delete it, macbox makes its own outside the checkout")
+                if dev("/macbox/image/build.sh", "prebuild", mounts=mounts, cwd=cwd, name=self.base.name, log=self.log).returncode:
+                    raise Fail(f"expo prebuild failed:\n{tail(self.log)}")
+            self.move(keep, up)
+            what = ["build", "--release"] if self.kind == "release" else ["tests" if self.kind == "tests" else "build"]
+            r = dev("/macbox/image/build.sh", *what, mounts=mounts, cwd=cwd, name=self.base.name, log=self.log)
+            if r.returncode or not self.product(out):
+                raise Fail(f"the build failed:\n{errors(self.log, self.at, self.c.root)}\n(all of it: macbox logs build)")
+        finally:
+            docker("volume", "rm", vol, check=False)
+            self.move(up, keep)
+            wipe(up)
+            wipe(work)
+        key = key or f"{self.base.name}-{int(time.time())}"         # Expo's fingerprint failed
+        dest = HOME / "apps" / key
+        wipe(dest)
+        dest.parent.mkdir(exist_ok=True)
+        out.rename(dest)
+        os.utime(self.base)
+        for d in (self.base, dest):
+            (d / ".size").write_text(subprocess.run(["du", "-sm", d], capture_output=True, text=True).stdout.split()[0])
+        say(f"built in {time.time() - t:.0f} s")
+        sweep()
+        return self.product(dest)
+
+    def product(self, d):
+        kinds = ("*.xctestrun", "*.xctest") if self.kind == "tests" else ("*.app",)
+        return next((p for k in kinds for p in d.glob(k)), None)
+
+    # What a build wrote over the checkout is gone after it, but for this: the compiler's output, and what installing the
+    # pods left in ios/Pods and in node_modules (some download libraries there). The two belong together.
+
+    def packages(self):
+        names = ("package.json", "bun.lock", "bun.lockb", "pnpm-lock.yaml", "yarn.lock", "package-lock.json", "ios/Podfile", "ios/Podfile.lock")
+        files = [d / n for d in sorted({self.c.root, self.c.dir}) for n in names] + sorted(self.c.root.glob("patches/**/*"))
+        return hashlib.sha256(b"".join(f.read_bytes() for f in files if f.is_file())).hexdigest()
+
+    @staticmethod
+    def compiled(p):
+        return p.name not in ("Pods", "node_modules")
+
+    def parts(self, tree):
+        """The folders in an overlay's upper layer that stay for the next build, relative to it"""
+        mine = {self.c.rel / p for p in (("ios/build", "ios/Pods") if self.c.js else ("build", ".build", "xtool", "DerivedData")) if not self.c.tracked(p)}
+        for at, dirs, _ in os.walk(tree):
+            for d in list(dirs):
+                p = (Path(at) / d).relative_to(tree)
+                if p in mine or d == "node_modules":
+                    dirs.remove(d)
+                    yield p
+
+    def move(self, a, b, which=lambda p: True):
+        for p in [p for p in self.parts(a) if which(p)] if a.exists() else ():
+            wipe(b / p)
+            (b / p).parent.mkdir(parents=True, exist_ok=True)
+            (a / p).rename(b / p)
+
+    def links(self):
+        """A worktree's node_modules is often a link to the main checkout's: that folder has to be there too"""
+        found = {(d / "node_modules").resolve() for d in {self.c.root, self.c.dir} if (d / "node_modules").is_symlink()}
+        return [f"{p}:{p}:ro" for p in found if p.is_dir() and self.c.root not in p.parents]
+
+
+def wipe(d):
+    """rm -rf, also through folders without write permission: build tools and overlay mounts leave some"""
+    def allow(f, path, _):
+        os.chmod(os.path.dirname(path), 0o700)
+        if os.path.isdir(path) and not os.path.islink(path):
+            os.chmod(path, 0o700)
+            if f is not os.rmdir:
+                return shutil.rmtree(path)
+        f(path)
+    if d.exists():
+        shutil.rmtree(d, onexc=allow)
+
+
+def wipe_dir(d):
+    wipe(d)
+    d.mkdir(parents=True)
+    return d
+
+
+def kept(key):
+    d = HOME / "apps" / key
+    app = next(d.glob("*.app"), None)
+    if app:
+        os.utime(d)
+    return app
+
+
+def tail(f, n=25):
+    return "\n".join(Path(f).read_text(errors="replace").splitlines()[-n:]) if Path(f).exists() else ""
+
+
+def errors(log, at="", root=""):
+    """What an agent needs of a build log: the errors with their place in its own checkout, else the end"""
+    lines = [re.sub(r"\x1b\[[\d;]*m", "", l).replace(f"{at}/", f"{root}/" if at else "/") for l in Path(log).read_text(errors="replace").splitlines()]
+    hits = [l for l in dict.fromkeys(lines) if re.search(r"(^|[\s:])(fatal )?error: |undefined symbol|panicked|^\[!\]|^(rsync|cp|mv|ln): ", l)
+            and not re.search(r"warning:|script phase|Please close any|`- error:", l)]
+    placed = [l for l in hits if re.search(r":\d+(:\d+)?: (fatal )?error: ", l)]
+    return "\n".join(l[:400] for l in (placed or hits)[:15]) or tail(log)
+
+
+def sweep(everything=False):
+    """Bounded by design: what was used last stays, up to the size in KEEP"""
+    for folder, gb in KEEP.items():
+        d, total = HOME / folder, 0
+        for p in sorted(d.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []:
+            total += int((p / ".size").read_text()) if (p / ".size").exists() else 0
+            if total <= gb << 10 and not everything:
+                continue
+            with lock(f"build-{p.name}" if folder == "builds" else "apps", wait=False) as free:
+                if free:        # not under a build that is running
+                    wipe(p)
+    alive = running()
+    for d in NET.iterdir() if NET.is_dir() else ():
+        if d.is_dir() and d.name not in alive and time.time() - d.stat().st_mtime > 86400:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+# -- Metro
+
+def metro(c, phone):
+    """One Metro for a checkout, shared by its phones. No port of this machine is used, so agents never collide."""
+    ident = c.name
+    if ident not in {n.removeprefix("metro-") for n in running("metro")}:
+        cmd = ["npx", "expo", "start", "--port", "8081", "--localhost"] if c.expo else ["npx", "react-native", "start", "--port", "8081", "--host", "127.0.0.1"]
+        docker("rm", "-f", f"macbox-metro-{ident}", check=False)
+        (HOME / "metro").mkdir(exist_ok=True)
+        links = [a for m in Build(c).links() for a in ("-v", m)]
+        docker("run", "-d", "--rm", "--init", "--name", f"macbox-metro-{ident}", "--label", "macbox=metro", "--cap-drop", "ALL",
+               "--security-opt", "no-new-privileges", "--memory", "3g", "--memory-swap", "3g", "--oom-score-adj", "950", "--cpu-shares", "512",
+               "-v", f"{c.root}:{c.root}", *links, "-v", f"{NET}:/net", "-v", f"{HOME}/metro:/tmp", "-v", f"{SRC}/image:/macbox/image:ro",
+               "-e", "HOME=/tmp", "-e", "CI=false", "-e", "BROWSER=none", "-e", "EXPO_NO_TELEMETRY=1", "-w", c.dir, "macbox:dev",
+               "/macbox/image/supervise.py", "metro", ident, *cmd)
+    phone.link(8081, f"metro-{ident}.sock")
+    end = time.time() + 90
+    while not answers(NET / f"metro-{ident}.sock"):     # an app opened before that shows a red screen and stays there
+        if time.time() > end or ident not in {n.removeprefix("metro-") for n in running("metro")}:
+            raise Fail(f"Metro did not start:\n{metro_log(phone)[-1500:]}")
+        time.sleep(0.3)
+
+
+def answers(sock):
+    with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(5)
+        s.connect(str(sock))
+        s.sendall(b"GET /status HTTP/1.1\r\nHost: localhost:8081\r\nConnection: close\r\n\r\n")
+        return b" 200 " in s.recv(64)
+    return False
+
+
+# -- commands
+
+def cmd_run(phone, args):
+    release, force, slim = take(args, "--release"), take(args, "--force"), take(args, "--slim")
+    image = saved(args)
+    c = Checkout(args[0] if args else ".")
+    build = Build(c, "release" if release else "debug")
+    with concurrent.futures.ThreadPoolExecutor() as pool:       # the phone boots while the app builds
+        up = pool.submit(phone.start, slim, image, str(c.dir))
+        app = build.app(force)
+        up.result()
+        if c.js and not release:
+            metro(c, phone)
+    bundle = install(phone, app)
+    phone.x("terminate", bundle, check=False)
+    phone.x("launch", bundle)
+    show(phone, bundle, c.js and not release)
+
+
+def cmd_launch(phone, args, again=False):
+    bundle = args.pop(0) if args and not args[0].startswith("-") else phone.note("bundle")
+    if not bundle:
+        raise Fail("which app? macbox launch BUNDLE_ID")
+    if again:
+        phone.x("terminate", bundle, check=False)
+    phone.x("launch", bundle, *args)
+    show(phone, bundle, (phone.dir / "8081").is_symlink())
+
+
+def cmd_relaunch(phone, args):
+    cmd_launch(phone, args, again=True)
+
+
+def cmd_new(_phone, args):
+    """A SwiftUI app with a test target and an asset catalog, as Xcode's own template"""
+    name = one(args, "new NAME")
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", name):
+        like = re.sub(r"[^A-Za-z0-9]", "", name.title() if " " in name else name[:1].upper() + name[1:]).lstrip("0123456789")
+        raise Fail(f"a name of letters and digits, the first one a capital: macbox new {like or 'MyApp'}")
+    if Path(name).exists():
+        raise Fail(f"{name} exists already")
+    for f in (SRC / "template").rglob("*"):
+        if f.is_file():
+            to = Path(name) / str(f.relative_to(SRC / "template")).replace("__APP__", name)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            to.write_text(f.read_text().replace("__APP__", name).replace("__ID__", name.lower()))
+    print(f"{Path(name).resolve()}: a SwiftUI app and its tests. Next: cd {name} && macbox run")
+
+
+def install(phone, app):
+    app = Path(app).resolve()
+    if not (app / "Info.plist").is_file():
+        raise Fail(f"{app} is no .app folder")
+    bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
+    apps = HOME / "apps"
+    if apps not in app.parents:
+        dest = wipe_dir(apps / f"given-{short(app)}")
+        shutil.copytree(app, dest / app.name, symlinks=True)
+        app = dest / app.name
+    this = f"{app} {app.stat().st_ino} {app.stat().st_mtime_ns}"        # a forced build has the same path and is another app
+    if phone.note("app") != this:
+        phone.x("install", f"/apps/{app.relative_to(apps)}")
+        phone.note("app", this)
+    phone.note("bundle", bundle)
+    return bundle
+
+
+def show(phone, bundle, metro):
+    """The app's first real screen: with Metro, its JavaScript has to arrive first"""
+    end, text = time.time() + (90 if metro else 20), ""
+    while time.time() < end:
+        text = phone.x("snapshot", check=False).stdout
+        if f"front {bundle}" in text and re.search(r"^@e\d+ ", text, re.M) and not re.search(r'"(Bundling|Downloading|Loading from) ', text):
+            break
+        if why := crashed(phone, bundle):
+            raise Fail(why)
+        if metro and (m := re.search(r"^.*(Error|error:|Unable to resolve).*$", metro_log(phone), re.M)):
+            raise Fail(f"Metro: {m[0].strip()}\n(macbox logs metro)")
+        time.sleep(0.4)
+    else:
+        say(f"{bundle} is open but shows nothing readable yet (macbox shot, macbox logs)")
+    phone.x("wait", "still", "5", check=False)
+    print(phone.x("snapshot").stdout, end="")
+
+
+def crashed(phone, bundle):
+    """Why the app that was just opened is gone, or None"""
+    state = phone.x("app-state", bundle, check=False).stdout
+    if "not running" not in state:
+        return None
+    log = phone.x("logs", bundle, check=False).stdout.splitlines()
+    said = [re.sub(r"^.*?\] ", "", l) for l in log if re.search(r"^\S+ \S+ +[EF] ", l)]
+    return "\n".join([f"{bundle} quit when it was opened:", *state.splitlines()[1:4], *said[-3:], "(more: macbox logs)"])
+
+
+def metro_log(phone):
+    link = phone.dir / "8081"
+    f = NET / (os.path.basename(os.readlink(link)).removesuffix(".sock") + ".log") if link.is_symlink() else None
+    return f.read_text(errors="replace") if f and f.exists() else ""
+
+
+def cmd_up(phone, args):
+    phone.start(take(args, "--slim"), saved(args), os.getcwd())
+    print(phone.name)
+
+
+def cmd_down(phone, args):
+    names = running() if take(args, "--all") else {phone.name}
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        list(pool.map(lambda n: Phone(n).stop(), names))
+
+
+def cmd_build(_phone, args):
+    release, force = take(args, "--release"), take(args, "--force")
+    print(Build(Checkout(args[0] if args else "."), "release" if release else "debug").app(force))
+
+
+def cmd_test(phone, args):
+    """The project's XCTest and Swift Testing tests. Options (--only-testing A/B/c) go to x86Sim"""
+    where = args.pop(0) if args and not args[0].startswith("-") else "."
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        up = pool.submit(phone.start, False, "macbox:phone", str(Path(where).resolve()))
+        build = Build(Checkout(where), "tests")
+        run = build.app()
+        up.result()
+    there = f"/apps/{run.parent.relative_to(HOME / 'apps')}"
+    what = ["--xctestrun", f"{there}/{run.name}"] if run.suffix == ".xctestrun" else [a for b in sorted(run.parent.glob("*.xctest")) for a in ("--test-bundle", f"{there}/{b.name}")]
+    r = phone.x("test", "phone", *what, *args, on=False, check=False)
+    print((r.stdout + r.stderr).replace(f"{build.at}/", f"{build.c.root}/"), end="")
+    return r.returncode
+
+
+def cmd_install(phone, args):
+    print(install(phone, one(args, "install APP.app")))
+
+
+def cmd_shot(phone, args):
+    if not args or args[0].startswith("-"):
+        raise Fail("usage: macbox shot OUT.png [--marks] [--target @e7]")
+    fetch(phone, Path(args[0]), lambda f: phone.x("screenshot", f, *args[1:]))
+
+
+def cmd_record(phone, args):
+    if len(args) != 2:
+        raise Fail("usage: macbox record OUT.mp4 SECONDS")
+    def rec(f):
+        phone.x("record", "start", f, "--max", str(int(args[1]) + 5))
+        time.sleep(float(args[1]))
+        phone.x("record", "stop")
+    fetch(phone, Path(args[0]), rec)
+
+
+def fetch(phone, out, make):
+    """A file made in the phone, brought here through the folder both see"""
+    name = f"file-{os.getpid()}{out.suffix}"
+    try:
+        make(f"/net/{phone.name}/{name}")
+        shutil.copyfile(phone.dir / name, out)
+    finally:
+        (phone.dir / name).unlink(missing_ok=True)
+    print(out.resolve())
+
+
+def cmd_logs(phone, args):
+    what = args[0] if args else "app"
+    if what == "metro":
+        print(metro_log(phone) or "no Metro here", end="")
+    elif what == "build":
+        c = Checkout(".")
+        f = max((HOME / "builds").glob(f"{c.project}*/log"), key=os.path.getmtime, default=None)
+        print(f.read_text(errors="replace") if f else "no build of this project yet")
+    else:
+        bundle = phone.note("bundle") or "com.apple.springboard"
+        print(phone.x("logs", bundle, *args[1:], check=False).stdout, end="")
+
+
+def cmd_open(phone, args):
+    print(phone.x("openurl", one(args, "open URL")).stdout, end="")
+
+
+def cmd_see(phone, args):
+    print(phone.x("snapshot", *args).stdout, end="")
+
+
+def cmd_port(phone, args):
+    port = one(args, "port PORT")
+    sock = NET / phone.name / f"host-{port}.sock"
+    if not phone.up():
+        raise Fail(phone.gone())
+    detach("_carry", sock, port)
+    phone.link(int(port), f"{phone.name}/{sock.name}")
+    print(f"the phone's localhost:{port} is this machine's")
+
+
+def cmd_view(phone, _args):
+    """x86Sim's own page. It listens on this machine's loopback only, and ends with the phone"""
+    phone.used()
+    if not phone.up():
+        raise Fail(phone.gone())
+    port = 7400 + int(hashlib.sha256(phone.name.encode()).hexdigest(), 16) % 500
+    if not (phone.dir / "view.sock").exists():
+        docker("exec", "-d", phone.box, "x86sim", "serve", "--listen", "127.0.0.1:7380")
+        docker("exec", "-d", phone.box, "/macbox/image/supervise.py", "offer", f"{phone.name}/view.sock", "7380")
+        detach("_view", phone.dir / "view.sock", port)
+    print(f"http://127.0.0.1:{port}")
+
+
+def cmd_save(phone, args):
+    if gone := option(args, "--delete"):
+        docker("rmi", f"macbox-saved:{gone}")
+        return
+    name = slug(one(args, "save NAME"))
+    phone.x("stop", "phone", on=False)
+    docker("commit", "-m", phone.note("where"), phone.box, f"macbox-saved:{name}")
+    phone.stop()
+    print(f"saved. The phone is off; start one like it: macbox up --from {name}")
+
+
+def cmd_ls(_phone, args):
+    alive = sorted(running())
+    use = {}
+    if alive:
+        out = docker("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}", *(f"macbox-{n}" for n in alive), check=False).stdout
+        use = {l.split("\t")[0].removeprefix("macbox-"): l.split("\t")[1:] for l in out.splitlines()}
+    rows = [{"phone": n, "memory": use.get(n, ["?"])[0].split(" /")[0], "cpu": use.get(n, ["", "?"])[1],
+             "unused_s": int(time.time() - (NET / n / "use").stat().st_mtime), "app": Phone(n).note("bundle"), "checkout": Phone(n).note("where")} for n in alive]
+    room = max(0, (available_mb() - RESERVE_MB) // PHONE_MB) if stalled() <= STALLED else 0
+    images = docker("images", "macbox-saved", "--format", "{{.Tag}}").stdout.split()
+    if take(args, "--json"):
+        print(json.dumps({"phones": rows, "room": room, "available_mb": available_mb(), "saved": images}, indent=1))
+        return
+    for r in rows:
+        print(f"{r['phone']:30} {r['memory']:>9} {r['cpu']:>7}  unused {r['unused_s'] // 60} min  {r['app'] or '-'}  {r['checkout']}")
+    print(f"{len(rows)} running, room for {room} more" + (f"; saved: {', '.join(images)}" if images else ""))
+
+
+# -- this machine
+
+def cmd_doctor(_phone, _args):
+    bad = 0
+    def check(ok, good, fix):
+        nonlocal bad
+        bad += not ok
+        print(f"{'ok ' if ok else 'FIX'}  {good if ok else fix}")
+    info = docker("info", "--format", "{{.SecurityOptions}}", check=False)
+    check(info.returncode == 0, "Docker answers", "Docker does not answer: install it, rootless is best (https://docs.docker.com/engine/security/rootless/)")
+    check("rootless" in info.stdout, "Docker is rootless", "Docker runs as root: not tested, and files of a build would belong to root")
+    check(os.access("/dev/dri/renderD128", os.R_OK | os.W_OK), "a GPU for the phones", "no access to /dev/dri/renderD128: sudo usermod -aG render $USER, then log in again")
+    check(shutil.which("git"), "git", "git is missing")
+    n = int(Path("/proc/sys/fs/inotify/max_user_instances").read_text())
+    check(n >= 512, "file watches", f"fs.inotify.max_user_instances is {n}: apps that watch a file are not told of changes. "
+          "echo fs.inotify.max_user_instances=4096 | sudo tee /etc/sysctl.d/90-macbox.conf && sudo sysctl --system")
+    ksm = Path("/sys/kernel/mm/ksm/run")
+    check(ksm.exists() and ksm.read_text().strip() == "1", "same-page merging", "optional, more phones in the same memory: "
+          "echo 'w /sys/kernel/mm/ksm/run - - - - 1' | sudo tee /etc/tmpfiles.d/macbox-ksm.conf && sudo systemd-tmpfiles --create /etc/tmpfiles.d/macbox-ksm.conf")
+    check(not docker("image", "inspect", "macbox:phone", check=False).returncode, "the iPhone", "not set up: macbox setup")
+    check((HOME / "dev/.macbox").exists(), f"the toolchain ({tail(HOME / 'dev/.macbox')})", "no toolchain, so no builds: macbox setup --xip XCODE.xip")
+    print(f"     {available_mb()} MB of memory available, {shutil.disk_usage(HOME).free >> 30} GB of disk")
+    return 1 if bad else 0
+
+
+def cmd_gc(_phone, args):
+    before = shutil.disk_usage(HOME).free
+    sweep(take(args, "--all"))
+    docker("image", "prune", "-f", "--filter", "label=macbox", check=False)
+    print(f"freed {(shutil.disk_usage(HOME).free - before) >> 20} MB")
+
+
+def cmd_setup(_phone, args):
+    xip = option(args, "--xip")
+    return subprocess.run([sys.executable, str(SRC / "setup.py"), str(HOME), *([xip] if xip else [])]).returncode
+
+
+def detach(*a):
+    subprocess.Popen([sys.executable, __file__, *map(str, a)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def carrier(what, sock, port):
+    """The one helper on the host: a socket of a phone, joined to a port of this machine's loopback. Ends with the phone."""
+    sys.path.insert(0, str(SRC / "image"))
+    from supervise import carry, offer
+    async def main():
+        if what == "_carry":
+            await offer(int(port), sock)
+        else:
+            await asyncio.start_server(carry(lambda: asyncio.open_unix_connection(sock)), "127.0.0.1", int(port))
+        while (Path(sock).parent / "alive").exists():
+            await asyncio.sleep(2)
+    asyncio.run(main())
+
+
+# -- arguments
+
+def take(args, flag):
+    return flag in args and not args.remove(flag)
+
+
+def option(args, flag):
+    if flag not in args:
+        return None
+    i = args.index(flag)
+    if i + 1 >= len(args):
+        raise Fail(f"{flag} needs a value")
+    value = args[i + 1]
+    del args[i:i + 2]
+    return value
+
+
+def saved(args):
+    name = option(args, "--from")
+    return f"macbox-saved:{name}" if name else "macbox:phone"
+
+
+def one(args, usage):
+    if len(args) != 1:
+        raise Fail(f"usage: macbox {usage}")
+    return args[0]
+
+
+def main():
+    args = sys.argv[1:]
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))     # a caller's timeout: clean up as after any other end
+    if args and args[0] in ("_carry", "_view"):
+        return carrier(*args)
+    named = option(args, "-p") if args[:1] == ["-p"] else os.environ.get("MACBOX_PHONE")
+    if not args or args[0] in ("help", "-h", "--help"):
+        print(__doc__)
+        return 0
+    what, *args = args
+    # the phone of the app's folder, wherever in its checkout the command is given
+    checkout = Checkout(args[0] if what == "run" and args and not args[0].startswith("-") else here())
+    phone = Phone(whose(checkout, named))
+    if what == "x" and args[:1] == ["dev"]:
+        raise Fail("the toolchain is not in the iPhone: macbox build, run and test use it for you (macbox new NAME starts a project)")
+    if what == "x":
+        return phone.x(*args, capture=False, check=False, stdin=None).returncode
+    command = globals().get(f"cmd_{what}")
+    if command and {"-h", "--help"} & set(args):
+        print("\n".join(l for l in __doc__.splitlines() if re.match(rf"  macbox {what}\b", l)) or __doc__)
+        return 0
+    if command:
+        return command(phone, args) or 0
+    return phone.x(what, *args, capture=False, check=False, stdin=None).returncode      # tap, type, swipe, expect, ...
+
+
+def whose(checkout, named):
+    """-p dark is this checkout's own second iPhone, never one of another agent; a full name from `macbox ls` is that one"""
+    if not named or named == checkout.name or named in running():
+        return named or checkout.name
+    return f"{named}-{checkout.name}"[:41]
+
+
+def here():
+    """The nearest folder upward that holds an app, so commands work from its subfolders too"""
+    d = Path.cwd()
+    for p in [d, *d.parents]:
+        if any((p / f).exists() for f in ("app.json", "app.config.js", "app.config.ts", "Podfile", "xtool.yml", "pubspec.yaml")) or list(p.glob("*.xcodeproj")):
+            return p
+        if (p / ".git").exists():
+            break
+    return d
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Fail as e:
+        say(f"macbox: {e}")
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)

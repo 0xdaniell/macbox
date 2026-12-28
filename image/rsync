@@ -1,0 +1,7 @@
+#!/bin/bash
+# CocoaPods copies frameworks with rsync while other steps of the build run. Once, in an Expo app, rsync 3.5 could not
+# open a linked framework ("Too many levels of symbolic links", exit 23) that was fine a moment later, and that failed
+# the whole build. The cause is not known, so: exit 23 gets one more try, everything else is the real rsync's.
+/usr/bin/rsync "$@"; code=$?
+[ $code = 23 ] || exit $code
+echo "macbox: rsync failed with 23, trying once more" >&2; sleep 1; exec /usr/bin/rsync "$@"

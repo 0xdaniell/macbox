@@ -18,25 +18,10 @@ software.
 
 ## Operational risks
 
-Virtual machines, GPU passthrough, host configuration changes, scripts, updates and third-party
-downloads can cause data loss, corruption, downtime, security exposure or unexpected costs. For
-example, `MACBOX_DISK_CACHE=unsafe` can cause data loss if the host crashes. Review commands and
-configuration before running them, restrict access to VM and remote-control interfaces, and keep
-independent backups. You are responsible for deciding whether the software is suitable for your
-environment and for protecting your data and credentials.
+Containers, GPU access, host configuration changes, scripts, updates and third-party downloads can cause data loss, downtime, security exposure or unexpected costs. Build scripts of the apps you build run in a container that can write the checkout's `node_modules` and macbox's own folder. Review commands before running them and keep independent backups. You are responsible for deciding whether the software is suitable for your environment and for protecting your data and credentials.
 
 ## Apple and other third parties
 
-macbox does not distribute macOS, Xcode or iOS Simulator runtimes. They are obtained from Apple and
-are subject to Apple's terms. macbox does not grant you rights to Apple software, services, trademarks
-or accounts, or permission to bypass any restriction. Apple's macOS license restricts installation
-and use to Apple-branded hardware and imposes additional conditions on virtualization. Running macOS
-on other hardware can breach that license. Consult the license for your version and any other
-applicable agreements before use: [Apple software licenses](https://www.apple.com/legal/sla/) and
-[Apple developer agreements](https://developer.apple.com/support/terms/).
+macbox does not distribute iOS, Xcode or the iOS SDK. They are obtained from Apple and are subject to Apple's terms, which restrict where and how they may be used, among them to Apple-branded computers. Using them on other hardware can breach those terms. macbox does not grant you rights to Apple software, services, trademarks or accounts, or permission to bypass any restriction. Consult the agreements that apply before use: [Apple software licenses](https://www.apple.com/legal/sla/) and [Apple developer agreements](https://developer.apple.com/support/terms/).
 
-You are responsible for obtaining the permissions needed for your use and complying with applicable
-law and third-party terms. Neither this notice nor use of macbox waives any third party's rights.
-macbox is not affiliated with, sponsored by or endorsed by Apple Inc. macOS, iOS, Xcode and Metal are
-trademarks of Apple Inc. Other components retain their own licenses; see [credits](docs/credits.md)
-and [patch licenses](src/patches/README.md).
+You are responsible for obtaining the permissions needed for your use and complying with applicable law and third-party terms. Neither this notice nor use of macbox waives any third party's rights. macbox is not affiliated with, sponsored by or endorsed by Apple Inc. iOS, macOS, Xcode and Metal are trademarks of Apple Inc. Other components retain their own licenses; see [credits](docs/credits.md).

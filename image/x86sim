@@ -1,0 +1,11 @@
+#!/bin/sh
+# x86Sim's program with the environment its AppImage launcher would set (the images' ENV has the rest). The launcher
+# itself unpacks and re-links its files at every call, which a read-only mount refuses and which takes longer.
+umask 022
+[ -d "$X86SIM_ROOT" ] || mkdir -p "$X86SIM_ROOT"
+[ -e "$X86SIM_ROOT/cli" ] || for d in cli host linux tests tools; do ln -sfn "$X86SIM_APP/$d" "$X86SIM_ROOT/$d"; done
+[ -e "$X86SIM_ROOT/darling-prefix" ] || ln -sfn "$X86SIM_APP/darling-nonroot" "$X86SIM_ROOT/darling-prefix"
+X86SIM_DARLING_ID=$(cat "$X86SIM_APP/DARLING_ID")
+export X86SIM_DARLING_ID PATH="$HOME/.local/share/x86sim-dev/bin:$X86SIM_APP/bin:$PATH"
+B=$X86SIM_APP/tools/launcher/target/release/x86sim
+case "${1:-}" in aot | mcp | dev | serve) exec "$B" "$@" ;; *) exec "$B" _apprun "$@" ;; esac

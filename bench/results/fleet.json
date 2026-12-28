@@ -1,0 +1,158 @@
+{
+ "slim": false,
+ "rows": [
+  {
+   "phones": 1,
+   "idle_cpu_cores": 0.17,
+   "correct": 1,
+   "work_median_s": 5.5,
+   "work_max_s": 5.5,
+   "wrong": [],
+   "memory_median_mb": 1732,
+   "available_mb": 25233,
+   "load": 3.7,
+   "scroll": {
+    "measured": 1,
+    "errors": [],
+    "fps": 59.9,
+    "p95_ms": 17.7,
+    "tap_p50_ms": 50,
+    "fps_min": 59.9,
+    "taps_missed": 0,
+    "taps": 10,
+    "gpu": 0.56,
+    "cpu_cores": 1.1
+   },
+   "took_s": 51,
+   "boot_s": [
+    8.4
+   ]
+  },
+  {
+   "phones": 4,
+   "idle_cpu_cores": 0.45,
+   "correct": 4,
+   "work_median_s": 6.4,
+   "work_max_s": 6.7,
+   "wrong": [],
+   "memory_median_mb": 1762,
+   "available_mb": 19497,
+   "load": 3.6,
+   "scroll": {
+    "measured": 4,
+    "errors": [],
+    "fps": 53.5,
+    "p95_ms": 26.6,
+    "tap_p50_ms": 58.5,
+    "fps_min": 52.8,
+    "taps_missed": 0,
+    "taps": 40,
+    "gpu": 1.01,
+    "cpu_cores": 4.7
+   },
+   "took_s": 55,
+   "boot_s": [
+    10.8,
+    8.6,
+    8.4
+   ]
+  },
+  {
+   "phones": 8,
+   "idle_cpu_cores": 0.55,
+   "correct": 8,
+   "work_median_s": 7.8,
+   "work_max_s": 8.2,
+   "wrong": [],
+   "memory_median_mb": 1860,
+   "available_mb": 12342,
+   "load": 12.2,
+   "scroll": {
+    "measured": 8,
+    "errors": [],
+    "fps": 36.8,
+    "p95_ms": 43.4,
+    "tap_p50_ms": 85.0,
+    "fps_min": 27.2,
+    "taps_missed": 2,
+    "taps": 80,
+    "gpu": 1.36,
+    "cpu_cores": 9.5
+   },
+   "took_s": 65,
+   "boot_s": [
+    8.5,
+    8.8,
+    8.7,
+    8.6
+   ]
+  },
+  {
+   "phones": 10,
+   "idle_cpu_cores": 0.66,
+   "correct": 10,
+   "work_median_s": 8.3,
+   "work_max_s": 8.9,
+   "wrong": [],
+   "memory_median_mb": 2092,
+   "available_mb": 18624,
+   "load": 19.4,
+   "took_s": 25,
+   "boot_s": [
+    14.4,
+    18.2
+   ]
+  },
+  {
+   "phones": 12,
+   "idle_cpu_cores": 0.77,
+   "correct": 12,
+   "work_median_s": 11.0,
+   "work_max_s": 11.5,
+   "wrong": [],
+   "memory_median_mb": 2088,
+   "available_mb": 14462,
+   "load": 28.7,
+   "took_s": 28,
+   "boot_s": [
+    11.8,
+    8.6
+   ]
+  },
+  {
+   "phones": 14,
+   "idle_cpu_cores": 1.0,
+   "correct": 14,
+   "work_median_s": 12.1,
+   "work_max_s": 13.9,
+   "wrong": [],
+   "memory_median_mb": 2042,
+   "available_mb": 10779,
+   "load": 44.8,
+   "took_s": 31,
+   "boot_s": [
+    10.2,
+    8.4
+   ]
+  },
+  {
+   "phones": 16,
+   "idle_cpu_cores": 0.97,
+   "correct": 15,
+   "work_median_s": 24.7,
+   "work_max_s": 33.2,
+   "wrong": [
+    "822)\nstatus bar: 11:50\u202fAM | Cellular: No signal | SSID, 3 of 3 Wi-Fi bars | 100% battery power: Not charging\nocr: 0 text(s) [ocr] read from the pixels of the whole screen (frame 1386, 1801 ms, cached)"
+   ],
+   "memory_median_mb": 1956,
+   "available_mb": 7187,
+   "load": 58.1,
+   "took_s": 50,
+   "boot_s": [
+    12.5,
+    13.2
+   ]
+  }
+ ],
+ "limit": null
+}

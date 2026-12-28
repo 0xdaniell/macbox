@@ -37,8 +37,6 @@ what changed and what was actually verified, just like any other PR.
 
 Do not share credentials, personal information, or confidential logs. Contributed code
 and assets must be yours to submit. macbox's own code and documentation use the
-[PolyForm Noncommercial License](../LICENSE); upstream patches under
-[`patches/`](../src/patches/README.md) retain their separate licenses. Do not include
-Apple software or other proprietary binaries.
+[PolyForm Noncommercial License](../LICENSE). Do not include Apple software or other proprietary binaries.
 
 Thanks for contributing, whatever the size or topic.

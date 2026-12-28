@@ -1,0 +1,3 @@
+version: 1
+bundleID: dev.macbox.glassbench
+infoPath: Info.plist
