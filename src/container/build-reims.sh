@@ -104,11 +104,12 @@ PC="$TARGET/dist-vulkan/lib/pkgconfig"
 
 QB="$BUILD/qemu"
 mkdir -p "$QB"
-if [ ! -f "$QB/build.ninja" ] || ! cmp -s "$PC/reims-vgpu.pc" "$QB/reims-vgpu.pc.configured"; then
+if [ ! -f "$QB/build.ninja" ] || ! grep -q '^#define CONFIG_USB_LIBUSB\>' "$QB/config-host.h" 2>/dev/null ||
+   ! cmp -s "$PC/reims-vgpu.pc" "$QB/reims-vgpu.pc.configured"; then
   say "configuring QEMU"
   (cd "$QB" && PKG_CONFIG_PATH="$PC" "$R/vendor/qemu/configure" --prefix=/reims-ctl-qemu \
     --target-list=x86_64-softmmu --enable-kvm --disable-sdl --enable-gtk --enable-slirp \
-    --enable-pvg --disable-docs --disable-tests --disable-werror >/dev/null)
+    --enable-pvg --enable-libusb --disable-docs --disable-tests --disable-werror >/dev/null)
   cp "$PC/reims-vgpu.pc" "$QB/reims-vgpu.pc.configured"
 fi
 say "building QEMU"

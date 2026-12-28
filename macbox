@@ -17,6 +17,7 @@ eval "$_env"
 : "${MACBOX_RENDER_NODE:=/dev/dri/renderD128}" "${MACBOX_DISK_CACHE:=none}" "${MACBOX_GPU_TUNING:=auto}"
 : "${MACBOX_COHERENT:=auto}" "${MACBOX_VIDEO:=off}" "${MACBOX_VIEW_SWITCH:=off}"
 : "${MACBOX_SIM_PREFIX:=macbox}" "${MACBOX_POOL:=full slim-1 slim-2 sharp small}"
+: "${MACBOX_USB:=}"
 : "${MACBOX_T3_HOST_ID:=$MACBOX_SSH_HOST}" "${MACBOX_T3_SETTINGS:=$HOME/.t3/userdata/settings.json}"
 DOCKER="${MACBOX_DOCKER:-docker}"
 C=$MACBOX_CONTAINER
@@ -52,12 +53,44 @@ host_wayland() {  # the invoking user's own Wayland socket, for `view local`
   case "$w" in /*) ;; *) w="$d/$w" ;; esac
   [ -S "$w" ] && echo "$w"
 }
+# Resolve one unambiguous USB device before Docker starts. A new USB address needs a new container.
+USB_SYSFS=/sys/bus/usb/devices
+USB_BUS=/dev/bus/usb
+USB_NODE=
+usb_node() {
+  local d id bus addr node=
+  [[ $MACBOX_USB =~ ^[[:xdigit:]]{4}:[[:xdigit:]]{4}$ ]] || die "MACBOX_USB needs a vendor:product ID from lsusb (e.g. 05ac:12a8)"
+  for d in "$USB_SYSFS"/*; do
+    [ -r "$d/idVendor" ] && [ -r "$d/idProduct" ] || continue
+    id="$(<"$d/idVendor"):$(<"$d/idProduct")"
+    [[ $id == "${MACBOX_USB,,}" ]] || continue
+    [ "$(<"$d/bDeviceClass")" != 09 ] || die "MACBOX_USB cannot pass through a USB hub"
+    [ -z "$node" ] || die "more than one USB device matches $MACBOX_USB, connect just one"
+    bus=$(<"$d/busnum")
+    addr=$(<"$d/devnum")
+    [[ $bus =~ ^[1-9][0-9]*$ && $addr =~ ^[1-9][0-9]*$ ]] || die "invalid USB address for $MACBOX_USB"
+    printf -v node '%s/%03d/%03d' "$USB_BUS" "$bus" "$addr"
+  done
+  [ -n "$node" ] && [ -c "$node" ] || die "connect USB device $MACBOX_USB before startup or clear MACBOX_USB"
+  echo "$node"
+}
+check_usb() {
+  [ -n "$USB_NODE" ] || return 0
+  in_c test -c "$USB_NODE" || die "USB address changed or missing from container: macbox down && macbox up"
+  in_c test -w "$USB_NODE" || die "no write access to $USB_NODE in the container (check USB device permissions)"
+  # QEMU also returns success for an unknown device with ,help.
+  in_c "$DATA/qemu/current/bin/qemu-system-x86_64" -device usb-host,help 2>/dev/null | grep 'hostbus=' >/dev/null ||
+    die "QEMU needs USB host support: macbox build, then macbox down && macbox up"
+}
 container_start() {
-  container_up && return 0
+  USB_NODE=
+  if [ -n "$MACBOX_USB" ]; then USB_NODE=$(usb_node) || return 1; fi
+  if container_up; then check_usb; return; fi
   image_built || die "the image $MACBOX_IMAGE isn't built: run macbox build"
   $DOCKER rm -f "$C" >/dev/null 2>&1 || true
   local e dev=(--device /dev/kvm --device "$MACBOX_RENDER_NODE") vol=() wl
   mapfile -t e < <(cenv)
+  [ -z "$USB_NODE" ] || dev+=(--device "$USB_NODE:$USB_NODE:rw")
   [ -e /dev/udmabuf ] && dev+=(--device /dev/udmabuf)   # AMD GPUs import guest memory through it
   # With MACBOX_VIEW_SWITCH=on the host's desktop is reachable whatever the view, for a later move.
   if [ "$(view)" = local ] || [ "$MACBOX_VIEW_SWITCH" = on ]; then
@@ -70,6 +103,10 @@ container_start() {
     -v "$MACBOX_HOME:$MACBOX_HOME" -v "$REPO:$REPO:ro" "${vol[@]}" \
     -p "127.0.0.1:$MACBOX_SSH_PORT:22" -p "127.0.0.1:$MACBOX_SCREEN_PORT:6080" \
     "$MACBOX_IMAGE" sleep infinity >/dev/null
+  if [ -n "$USB_NODE" ] && ! (check_usb); then
+    $DOCKER rm -f "$C" >/dev/null
+    return 1
+  fi
 }
 vm_exists() { [ -f "$VMDIR/vm.toml" ]; }
 vm_running() { container_up && ctl list 2>/dev/null | grep -qE "^${MACBOX_VM}[[:space:]]+running"; }
@@ -202,6 +239,10 @@ qemu_extra() {  # the network (passt, SSH forwarded by Docker) and the disk's op
   # QEMU 0015: do not send unchanged keyboard reports at idle. Only a build with the patch has the
   # property, and QEMU refuses to start with an unknown one (macbox build --upstream, a rollback).
   qemu_has usb-kbd.x-ignore-idle && out+=(-global usb-kbd.x-ignore-idle=on)
+  if [ -n "$USB_NODE" ]; then
+    local bus=${USB_NODE%/*} addr=${USB_NODE##*/}
+    out+=(-device "usb-host,bus=xhci.0,hostbus=$((10#${bus##*/})),hostaddr=$((10#$addr))")
+  fi
   # Reims's VideoToolbox and M2 scaler devices, in the slots reims-ctl gives them (after the mapper)
   [ "$MACBOX_VIDEO" = on ] && out+=(-device apple-videotoolbox-pci,id=video,bus=pcie.0,addr=0x8 \
     -device apple-m2scaler-pci,id=scaler,bus=pcie.0,addr=0x9)
@@ -255,6 +296,8 @@ MACBOX_VIDEO=$MACBOX_VIDEO
 # on: macbox view local|stream moves the running VM's window between this desktop and the browser
 # stream without a restart (Reims's REIMS_VGPU_WINDOW_COMPOSITOR_FILE); off: view restarts the VM
 MACBOX_VIEW_SWITCH=$MACBOX_VIEW_SWITCH
+# Optional USB vendor:product ID from lsusb. Connect just one matching device before starting.
+MACBOX_USB=$(printf '%q' "$MACBOX_USB")
 # iOS Simulator pool: names are "<device> (<prefix> <label>)"
 MACBOX_SIM_PREFIX=$MACBOX_SIM_PREFIX
 MACBOX_POOL="$MACBOX_POOL"

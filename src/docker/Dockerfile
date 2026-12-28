@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential git curl ca-certificates pkg-config python3 python3-venv python3-dev ninja-build \
     flex bison bzip2 cmake clang lld binutils libglib2.0-dev libpixman-1-dev libslirp-dev \
-    zlib1g-dev libfdt-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libvulkan1 \
+    zlib1g-dev libfdt-dev libusb-1.0-0-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libvulkan1 \
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev \
     libxtst-dev libxkbcommon-dev libwayland-dev libwayland-bin libdecor-0-dev \
     libegl-dev libgl-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev libgtk-3-dev \
