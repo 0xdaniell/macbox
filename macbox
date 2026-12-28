@@ -344,7 +344,9 @@ cmd_build() {
   local pin=(); [ -n "${MACBOX_BUILD_CPUSET:-}" ] && pin=(taskset -c "$MACBOX_BUILD_CPUSET")
   $DOCKER run --rm "${e[@]}" -v "$MACBOX_HOME:$MACBOX_HOME" -v "$REPO:$REPO:ro" "$MACBOX_IMAGE" \
     "${pin[@]}" nice -n 10 bash "$REPO/src/container/build-reims.sh" "$@"
-  if vm_running; then say "the running VM keeps its QEMU; the new build starts with the next macbox down && macbox up"; fi
+  if [[ " $* " != *" --no-switch "* ]] && vm_running; then
+    say "the running VM keeps its QEMU; the new build starts with the next macbox down && macbox up"
+  fi
 }
 
 cmd_video_kexts() {  # [reims-util commit]: its kext/ copied into the guest, then opencore-video-kexts.sh
@@ -725,7 +727,8 @@ macbox: a full macOS VM with GPU acceleration, Xcode, iOS Simulators and T3 Code
 Setup (docs/setup.md):
   macbox init                 config ($CONF), an SSH key and the ssh alias $MACBOX_SSH_HOST
   macbox doctor               check the host
-  macbox build [--upstream]   the image, then Reims vGPU + metal2vulkan + QEMU (patched; --upstream: as upstream)
+  macbox build [--upstream] [--no-switch]   build the image, Reims vGPU + metal2vulkan + QEMU
+                              --upstream: no patches. --no-switch: keep the active QEMU and tools
   macbox create [--macos tahoe] [--offline]   a new VM; macOS downloads from Apple
   macbox next                 where the setup stands, and the next step
   macbox recovery-fix [--ssh|--user]   type the Metal error-mode line into Recovery's Terminal;

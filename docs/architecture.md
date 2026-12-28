@@ -42,7 +42,9 @@ It runs with seccomp and AppArmor unconfined, because passt needs a user namespa
 QEMU and metal2vulkan at the commits [src/versions.env](../src/versions.env) pins, applies
 [patches/](../src/patches/README.md) to each of the three, points Reims's Cargo at the patched metal2vulkan, and builds
 `reims-ctl`, the library (`cargo xtask dist --platform vulkan`) and QEMU on it. Each QEMU goes into
-`~/.local/share/reims-ctl/qemu/<date>-<commit>-macbox` and `qemu/current` moves to it. A running VM
+`~/.local/share/reims-ctl/qemu/<date>-<commit>-macbox` with its own `reims-ctl`, `reims-util`
+and install record. Their usual locations link through `qemu/current`, which moves only after
+the build succeeds and stays put with `--no-switch`. A running VM
 keeps its QEMU until it restarts, and old builds stay for going back
 (`ln -sfn <build> .../qemu/current`). Build trees live in `$MACBOX_HOME/build`, so builds after the
 first are incremental.
