@@ -61,7 +61,11 @@ This builds the Docker image (`macbox:run`: Ubuntu 26.10, Mesa, sway, passt, the
 dependencies), then, in a container, Reims vGPU and its QEMU on metal2vulkan with macbox's patches
 ([src/patches/README.md](../src/patches/README.md)), and `reims-ctl` and `reims-util`. The first build
 takes 20 to 60 minutes and about 25 GB; later ones are incremental. `./macbox build --upstream`
-builds Reims's current master as it is, without macbox's patches.
+tries Reims's current master without macbox's patches. Upstream changes can break this build.
+Add `--no-switch` to either command to install QEMU and its matching tools beside the active
+build. This leaves the active tools, install record and `qemu/current` alone, even on the first
+build. The Docker image and build directories are still shared. Run a normal `./macbox build`
+to activate the first build.
 
 ## 4. Create the VM
 
@@ -271,7 +275,8 @@ git diff --stat ORIG_HEAD -- src/versions.env src/patches   # anything here: reb
   After a T3 Code update, run `./macbox t3 fix-hub` again, as always.
 - **Going back:** every build stays installed beside the others in
   `$MACBOX_HOME/home/.local/share/reims-ctl/qemu/`, and `qemu/current` points at the one that
-  starts. Point it at the previous one (`ln -sfn <id> .../qemu/current`), or check out the previous
+  starts. Point it at the previous one (`ln -sfn <id> .../qemu/current`) to switch both QEMU
+  and its tools. For an older build without `bin/reims-ctl`, check out the previous
   commit and `./macbox build`, then `./macbox down && ./macbox up`.
 
 ## Day to day

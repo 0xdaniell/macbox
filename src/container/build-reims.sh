@@ -1,14 +1,14 @@
 #!/bin/bash
 # Runs inside the macbox container (HOME=$MACBOX_HOME/home): fetches Reims vGPU and metal2vulkan at
 # the commits versions.env pins, applies the patches in patches/, and builds:
-#   - reims-ctl (into ~/.cargo/bin), which creates and runs the VM, and reims-util beside it, which
+#   - reims-ctl (linked from ~/.cargo/bin), which creates and runs the VM, and reims-util beside it, which
 #     makes the VM's OpenCore image and downloads macOS from Apple;
 #   - the reims-vgpu library on the Vulkan platform, and QEMU on it, installed as
 #     ~/.local/share/reims-ctl/qemu/<date>-<commit><suffix> with qemu/current pointing at it.
 #
 #   build-reims.sh [--upstream] [--no-switch]
 #     --upstream    Reims vGPU's master as it is (its own metal2vulkan and QEMU), no patches
-#     --no-switch   install the new QEMU beside the others without moving qemu/current
+#     --no-switch   keep QEMU and its tools together without changing the active installation
 #
 # Needs about 25 GB free in MACBOX_HOME and 20 to 60 minutes. Build trees stay in
 # $MACBOX_HOME/build, so later builds are incremental.
@@ -78,7 +78,9 @@ COMMIT=$(git -C "$R" rev-parse --short HEAD)
 
 # reims-ctl first, from the tree as committed (the [patch] below is for the library only).
 say "reims-ctl"
-(cd "$R" && CARGO_TARGET_DIR="$BUILD/ctl" cargo install --locked --force --quiet --path crates/reims-ctl)
+CTL="$BUILD/ctl-stage"
+rm -rf "$CTL"
+(cd "$R" && CARGO_TARGET_DIR="$BUILD/ctl" cargo install --locked --force --quiet --no-track --root "$CTL" --path crates/reims-ctl)
 
 if [ "$UPSTREAM" = 0 ]; then
   M="$SRC/metal2vulkan"
@@ -116,18 +118,39 @@ rm -rf "$STAGE"
 DESTDIR="$STAGE" ninja -C "$QB" install >/dev/null
 [ -x "$STAGE/reims-ctl-qemu/bin/qemu-system-x86_64" ]
 find "$STAGE/reims-ctl-qemu" -name ReimsVgpu.rom -type f | grep -q . || { echo "QEMU has no ReimsVgpu.rom" >&2; exit 1; }
+
+# __record-install writes install.toml and runs cargo install for this controller's reims-util.
+# Keep both writes out of the active install. Cargo can reuse the same util revision on later builds.
+say "reims-util"
+current="$DATA/qemu/current"
+prefix="$STAGE/reims-ctl-qemu"
+mv "$CTL/bin/reims-ctl" "$prefix/bin/"
+REIMS_CTL_CONFIG_DIR="$prefix" CARGO_INSTALL_ROOT="$BUILD/util" \
+  "$prefix/bin/reims-ctl" __record-install --repo "$R" --qemu "$current" --commit "$(git -C "$R" rev-parse HEAD)"
+install -m755 "$BUILD/util/bin/reims-util" "$prefix/bin/"
+[ -s "$prefix/install.toml" ]
+git -C "$R" checkout -q -- Cargo.toml   # drop the [patch] again
+
 ID="$(date +%Y%m%d-%H%M%S)-$COMMIT$SUFFIX"
-mv "$STAGE/reims-ctl-qemu" "$DATA/qemu/$ID"
-rm -rf "$STAGE"
-if [ "$SWITCH" = 1 ] || [ ! -e "$DATA/qemu/current" ]; then
-  ln -sfn "$ID" "$DATA/qemu/current"
-  say "QEMU installed as qemu/$ID (now qemu/current)"
-else
-  say "QEMU installed as qemu/$ID (qemu/current unchanged: $(readlink "$DATA/qemu/current"))"
+mv -T "$prefix" "$DATA/qemu/$ID"
+rmdir "$STAGE"
+if [ "$SWITCH" = 0 ]; then
+  say "installed qemu/$ID and its tools without changing the active build"
+  exit 0
 fi
 
-# reims-util, at the commit this reims-ctl names (what upstream's scripts/install-ctl.sh does).
-say "reims-util"
-reims-ctl __record-install --repo "$R" --qemu "$DATA/qemu/current" --commit "$(git -C "$R" rev-parse HEAD)"
-git -C "$R" checkout -q -- Cargo.toml   # drop the [patch] again
+# Migrate an existing installation before switching. While current still names the previous
+# build, each new link serves the same file as before. Rollback then takes one link change.
+link_current() {
+  local from=$1 to="$current/$2"
+  if [ -d "$current" ] && [ -f "$from" ] && [ ! -e "$to" ]; then
+    cp -p "$from" "$to"
+  fi
+  ln -sfnT "$to" "$from"
+}
+mkdir -p "$HOME/.config/reims-ctl"
+link_current "$HOME/.cargo/bin/reims-ctl" bin/reims-ctl
+link_current "$HOME/.cargo/bin/reims-util" bin/reims-util
+link_current "$HOME/.config/reims-ctl/install.toml" install.toml
+ln -sfnT "$ID" "$current"
 say "done: $(reims-ctl --version 2>/dev/null || echo reims-ctl), QEMU $ID"
