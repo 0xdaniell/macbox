@@ -43,6 +43,22 @@ class Temp(unittest.TestCase):
 
 
 class Checkouts(Temp):
+    def test_commands_from_package_subfolders_find_the_app(self):
+        for name, manifest in (("swift", "Package.swift"), ("js", "package.json")):
+            d = self.d / name
+            (d / "src").mkdir(parents=True)
+            (d / manifest).write_text('{"dependencies":{"react-native":"0.88"}}')
+            with mock.patch.object(Path, "cwd", return_value=d / "src"):
+                self.assertEqual(m.here(), d)
+
+    def test_named_phones_preserve_the_unique_checkout_suffix(self):
+        a, b = m.Checkout(self.repo()), m.Checkout(self.repo("clone"))
+        with mock.patch.object(m, "running", return_value={"other-full-1234"}):
+            self.assertNotEqual(m.whose(a, "dark"), m.whose(b, "dark"))
+            self.assertEqual(m.whose(a, "other-full-1234"), "other-full-1234")
+            with self.assertRaises(m.Fail):
+                m.whose(a, "a" * 40)
+
     def test_worktrees_share_builds_but_not_phones(self):
         r = self.repo()
         subprocess.run(["git", "-C", str(r), "worktree", "add", "-q", str(self.d / "fix")], check=True)
@@ -97,8 +113,63 @@ class Ending(Temp):
         self.phone("a", 600)
         self.assertIsNone(self.why("a", 5000, stall=3.0))
 
+    def test_unprivileged_supervisor_can_list_peers_only_inside_mount(self):
+        net = self.d / "private" / "shared"
+        with mock.patch.object(m, "NET", net):
+            m.prepare_net()
+            self.assertEqual(net.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(net.stat().st_mode & 0o777, 0o755)
+
+    def test_second_starter_waits_for_the_existing_container(self):
+        with mock.patch.multiple(m, HOME=self.d, NET=self.d, running=lambda: {"a"}):
+            self.phone("a", 0)
+            p = m.Phone("a")
+            with mock.patch.object(p, "create") as create, mock.patch.object(m.time, "sleep", side_effect=lambda _: (p.dir / "ready").touch()) as wait:
+                p.start()
+                wait.assert_called_once()
+                create.assert_not_called()
+
 
 class Bounded(Temp):
+    def test_resizes_through_container_if_host_du_undercounts(self):
+        p = self.d / "builds" / "large"
+        p.mkdir(parents=True)
+        partial = subprocess.CompletedProcess([], 1, stdout="5 cache\n")
+        with mock.patch.object(m.subprocess, "run", return_value=partial), \
+             mock.patch.object(m, "cache_command", return_value="55 /data\n") as measure:
+            self.assertEqual(m.measure_size(p), 55)
+            measure.assert_called_once_with(p, "du", "-sm", "/data")
+            self.assertEqual((p / ".size").read_text(), "55")
+
+    def test_cache_helper_rejects_symlinks_outside_the_cache(self):
+        cache = self.d / "cache"
+        cache.mkdir()
+        (cache / "bad").symlink_to(self.d)
+        with mock.patch.object(m, "HOME", cache), mock.patch.object(m, "docker") as run:
+            for path in (cache / "bad", cache, self.d):
+                with self.assertRaises(m.Fail):
+                    m.cache_command(path, "du", writable=True)
+            run.assert_not_called()
+
+    def test_missing_size_and_shared_caches_are_counted(self):
+        with mock.patch.multiple(m, HOME=self.d, NET=self.d / "net", running=lambda kind="phone": set()):
+            for name in ("builds/incomplete", "apps/given-X", "metro", "dev/.cache/ccache"):
+                (self.d / name).mkdir(parents=True)
+                (self.d / name / "part").write_text("not a completed build")
+            m.sweep()
+            for name in ("builds/incomplete", "apps/given-X", "metro"):
+                self.assertGreater(int((self.d / name / ".size").read_text()), 0)
+            m.sweep(everything=True)
+            for name in ("builds/incomplete", "apps/given-X", "metro", "dev/.cache/ccache"):
+                self.assertFalse((self.d / name).exists())
+
+    def test_collection_cannot_delete_a_product_being_installed(self):
+        with mock.patch.object(m, "HOME", self.d), m.lock("cache", shared=True):
+            with m.lock("cache", wait=False, shared=True) as reader:
+                self.assertTrue(reader)
+            with self.assertRaisesRegex(m.Fail, "using the cache"):
+                m.cmd_gc(None, ["--all"])
+
     def test_sweep_keeps_the_newest(self):
         with mock.patch.multiple(m, HOME=self.d, NET=self.d / "net", running=lambda kind="phone": set()):
             for i in range(9):
@@ -127,6 +198,22 @@ class Bounded(Temp):
 
 
 class Incremental(Temp):
+    def test_repeated_test_reuses_test_product_not_host_app(self):
+        project = self.repo(files={"Package.swift": "// test"})
+        with mock.patch.multiple(m, HOME=self.d, toolchain=lambda: "sdk"):
+            b = m.Build(m.Checkout(project), "tests")
+            product = self.d / "apps" / b.key()
+            (product / "Test.app").mkdir(parents=True)
+            for name in ("Standalone.xctest", "Hosted.xctestrun"):
+                (product / name).touch()
+                self.assertEqual(b.app(), product / name)
+            before = b.key()
+            f = project / "Package.swift"
+            t = f.stat().st_mtime_ns
+            f.write_text("// edit")
+            os.utime(f, ns=(t, t))
+            self.assertNotEqual(b.key(), before)
+
     def test_what_a_build_leaves_for_the_next(self):
         b = m.Build.__new__(m.Build)
         b.c = m.Checkout(self.repo() / "apps/mobile")
@@ -146,6 +233,31 @@ class Incremental(Temp):
         first = b.packages()
         (b.c.root / "bun.lock").write_text("x")
         self.assertNotEqual(first, b.packages())
+
+
+class Setup(Temp):
+    def test_matching_sdk_skips_extraction_and_failed_change_invalidates_stamp(self):
+        with mock.patch.object(sys, "argv", ["setup.py", str(self.d)]):
+            setup = load("setup", ROOT / "setup.py")
+        xip = self.d / "Example.xip"
+        xip.write_bytes(b"example")
+        sdk = self.d / "dev/.swiftpm/swift-sdks/darwin.artifactbundle"
+        actool = sdk / "Developer/Platforms/iPhoneSimulator.platform/Developer/usr/bin/actool"
+        built = self.d / "dev/.cache/omarchy-apple-dev/actool-build/release/actool"
+        for f in (actool, built):
+            f.parent.mkdir(parents=True)
+        actool.touch()
+        built.hardlink_to(actool)
+        stamp = self.d / "dev/.macbox"
+        stamp.write_text(f"Example {m.hashlib.sha256(xip.read_bytes()).hexdigest()[:12]} x86sim {setup.V}\n")
+        with mock.patch.multiple(setup.m, XCTEST=self.d, dev=mock.DEFAULT) as mocked:
+            setup.toolchain(xip)
+            mocked["dev"].assert_not_called()
+            xip.write_bytes(b"new")
+            mocked["dev"].return_value = subprocess.CompletedProcess([], 1)
+            with self.assertRaises(setup.m.Fail):
+                setup.toolchain(xip)
+            self.assertFalse(stamp.exists())
 
 
 class SdkStamp(unittest.TestCase):
@@ -178,6 +290,68 @@ class Output(Temp):
     def test_options(self):
         a = ["x", "--from", "seeded", "--slim"]
         self.assertEqual((m.saved(a), m.take(a, "--slim"), a), ("macbox-saved:seeded", True, ["x"]))
+
+
+class Benchmark(Temp):
+    fleet = load("fleet", ROOT / "bench/fleet.py")
+    frames = load("frames", ROOT / "bench/frames.py")
+
+    def test_unreadable_frame_is_not_a_tap_and_empty_capture_fails(self):
+        seq = [(0, 1, False), (10, -1, True), (20, 2, False)]
+        self.assertEqual(self.frames.tap_latencies([5], seq), [None])
+        self.assertTrue(self.frames.new_frames([])[1])
+        self.assertIsNone(self.frames.new_frames([(0, 65535, False), (1, 0, False)])[1])
+
+    def test_incomplete_and_missed_measurements_fail(self):
+        row = dict(phones=2, correct=2, scroll=dict(measured=2, taps=20, taps_missed=0, errors=[]))
+        self.assertTrue(self.fleet.passed(row))
+        for change in (dict(measured=1), dict(taps_missed=1), dict(errors=["frozen"])):
+            self.assertFalse(self.fleet.passed({**row, "scroll": {**row["scroll"], **change}}))
+
+    def test_eviction_does_not_wait_for_other_capture_windows(self):
+        import threading
+        f = self.fleet
+        stop, started = threading.Event(), threading.Event()
+        phones = [f.m.Phone("a"), f.m.Phone("b")]
+        def capture(phone):
+            if phone is phones[0]:
+                started.set()
+                stop.wait(timeout=5)
+                return {}
+            started.wait(timeout=2)
+            return {"error": "host pressure"}
+        try:
+            start = time.monotonic()
+            with self.assertRaisesRegex(f.m.Fail, "failed on b: host pressure"):
+                f.everywhere(phones, capture, capture=True)
+            self.assertLess(time.monotonic() - start, 3)
+        finally:
+            stop.set()
+
+    def test_abort_saves_the_eviction_reason_and_closes_our_phones(self):
+        f = self.fleet
+        path = self.d / "aborted.json"
+        with mock.patch.object(sys, "argv", ["fleet", "2", "--no-scroll", "--out", str(path)]), \
+             mock.patch.object(f.signal, "signal"), mock.patch.object(f, "measure", side_effect=f.m.Fail("host pressure")), \
+             mock.patch.object(f.m.Phone, "start"), mock.patch.object(f.m.Phone, "stop") as stop:
+            self.assertEqual(f.main(), 1)
+        result = json.loads(path.read_text())
+        self.assertEqual((result["active"], result["rows"], stop.call_count), (2, [], 2))
+        self.assertIn("host pressure", result["failure"])
+
+    def test_admission_refusal_reaches_json_without_another_row(self):
+        path = self.d / "result.json"
+        row = {"phones": 1, "correct": 1}
+        f = self.fleet
+        with mock.patch.object(sys, "argv", ["fleet", "1", "--max", "--no-scroll", "--out", str(path)]), \
+             mock.patch.object(f.signal, "signal"), mock.patch.object(f, "measure", return_value=row), \
+             mock.patch.object(f.m.Phone, "start", side_effect=[None, f.m.Fail("no room for another iPhone: full")]), \
+             mock.patch.object(f.m.Phone, "stop") as stop:
+            self.assertEqual(f.main(), 0)
+            result = json.loads(path.read_text())
+            self.assertEqual(len(result["rows"]), 1)
+            self.assertIn("full", result["limit"])
+            self.assertEqual(stop.call_count, 2)
 
 
 if __name__ == "__main__":

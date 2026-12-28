@@ -119,20 +119,32 @@ def bake():
 
 def toolchain(xip):
     stamp = HOME / "dev/.macbox"
+    sdk = HOME / "dev/.swiftpm/swift-sdks/darwin.artifactbundle"
+    actool = sdk / "Developer/Platforms/iPhoneSimulator.platform/Developer/usr/bin/actool"
+    built = HOME / "dev/.cache/omarchy-apple-dev/actool-build/release/actool"
+    current = stamp.read_text().strip() if stamp.exists() else ""
+    identity = current
     if not xip and not stamp.exists():
         return step("no toolchain yet: macbox setup --xip XCODE.xip adds it")
     if xip:
         xip = Path(xip).resolve()
         if not xip.is_file():
             raise m.Fail(f"{xip} is no file")
+        with open(xip, "rb") as f:
+            identity = f"{xip.stem} {hashlib.file_digest(f, 'sha256').hexdigest()[:12]} x86sim {V}"
+    if (current == identity and current.endswith(f"x86sim {V}") and m.XCTEST.is_dir()
+            and actool.is_file() and built.is_file() and built.samefile(actool)):
+        return step("toolchain already installed")
+    if xip:
+        stamp.unlink(missing_ok=True)  # an interruption must not mark the partial installation as usable
         step("Swift and the iOS SDK (18 minutes)")
         log = HOME / "setup.log"
         log.write_text("")
         for a in (["sdk", "--xip", f"/xip/{xip.name}"], [], ["cocoapods"]):
             if m.dev("x86sim", "dev", "setup", *a, mounts=[f"{xip.parent}:/xip:ro"], cwd="/root", log=log).returncode:
                 raise m.Fail(f"x86sim dev setup {' '.join(a[:1])} failed:\n{m.tail(log)}")
-        with open(xip, "rb") as f:
-            stamp.write_text(f"{xip.stem} {hashlib.file_digest(f, 'sha256').hexdigest()[:12]} x86sim {V}\n")
+    elif not actool.is_file() or not current.endswith(f"x86sim {V}"):
+        raise m.Fail("toolchain needs updating: macbox setup --xip XCODE.xip")
     # The compiler, behind ccache (image/Dockerfile has its settings)
     for bin in (HOME / "dev/.local/share/x86sim-dev/toolchains").glob("*/usr/bin"):
         if (bin / "clang").is_symlink():
@@ -146,9 +158,10 @@ def toolchain(xip):
     # Swift Build's driver starts it through bubblewrap, only to have /bin/sh be bash. The image has that; a container
     # without privileges refuses the rest.
     for f in (HOME / "dev/.local/share/omarchy-apple-dev/swiftbuild").glob("*/libexec/sweetpad/bwrap"):
-        f.write_text('#!/bin/bash\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
+        f.write_text('#!/bin/bash\nwhile (( $# )) && [[ $1 != -- ]]; do shift; done\n'
+                     '(( $# > 1 )) || { echo "expected bwrap -- COMMAND" >&2; exit 2; }\nshift; exec "$@"\n')
     # Tests run where the phone is, without a toolchain: its frameworks go there ready to load
-    if not m.XCTEST.is_dir():
+    if not m.XCTEST.is_dir() or xip:
         r = m.dev("bash", "-euc", """
             from=/root/.swiftpm/swift-sdks/darwin.artifactbundle/Developer/Platforms/iPhoneSimulator.platform/Developer
             to=/out/iPhoneSimulator.platform/Developer; cd "$from"
@@ -162,10 +175,9 @@ def toolchain(xip):
             chmod -R a+rX /out""", mounts=[f"{m.wipe_dir(HOME / 'xctest.new')}:/out"], cwd="/root")
         if r.returncode:
             raise m.Fail(f"Apple's test frameworks: {(r.stdout + r.stderr)[-600:]}")
+        m.wipe(m.XCTEST)
         (HOME / "xctest.new").rename(m.XCTEST)
     # The SDK is there twice and Apple's asset compiler ten times over: the same bytes, once on disk
-    sdk = HOME / "dev/.swiftpm/swift-sdks/darwin.artifactbundle"
-    actool = sdk / "Developer/Platforms/iPhoneSimulator.platform/Developer/usr/bin/actool"
     for f in sdk.glob("Developer/Platforms/*/Developer/usr/bin/actool"):
         once(actool, f)
     for copy in (HOME / "dev/.cache/xtool").glob("*.xtoolsdk"):
@@ -174,9 +186,11 @@ def toolchain(xip):
     # What only the installation itself needed. Of its sources' folders, one program is used from where it was built.
     for d in (".cache/pip", ".cache/omarchy-apple-dev", ".npm/_cacache"):
         shutil.rmtree(HOME / "dev" / d, ignore_errors=True)
-    built = HOME / "dev/.cache/omarchy-apple-dev/actool-build/release/actool"
     built.parent.mkdir(parents=True)
-    os.link(actool, built)
+    if not built.exists() or not built.samefile(actool):
+        built.unlink(missing_ok=True)
+        os.link(actool, built)
+    stamp.write_text(identity + "\n")
 
 
 def once(a, b):
@@ -192,8 +206,8 @@ def once(a, b):
 def main():
     for d in ("x86sim", "runtimes", "aot", "ocr", "angels", "apps", "builds", "net", "dev"):
         (HOME / d).mkdir(parents=True, exist_ok=True)
-    (HOME / "net").chmod(0o711)
-    with m.lock("setup", "another setup is running: waiting for it"):
+    m.prepare_net()
+    with m.lock("cache", "waiting for active builds and tests before setup"):
         step("the container images")
         images()
         root(f"chown {OWNER} /h/x86sim /h/runtimes /h/aot /h/ocr", f"{HOME}:/h")
@@ -207,8 +221,9 @@ def main():
     step("done")
 
 
-try:
-    main()
-except m.Fail as e:
-    m.say(f"macbox: {e}")
-    sys.exit(1)
+if __name__ == "__main__":
+    try:
+        main()
+    except m.Fail as e:
+        m.say(f"macbox: {e}")
+        sys.exit(1)

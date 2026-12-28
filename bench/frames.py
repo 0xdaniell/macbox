@@ -45,8 +45,8 @@ def cgroup():
     return int(cpu["usage_usec"]) / 1e6, sum(int(mem[k]) for k in ("anon", "shmem", "kernel"))
 
 
-def gpu_s():
-    """Render engine time of every client in this container (drm fdinfo), one count per client"""
+def gpu():
+    """DRM engine seconds and resident system memory in KiB. Count each client once."""
     seen = {}
     for info in Path("/proc").glob("[0-9]*/fdinfo/*"):
         try:
@@ -55,8 +55,10 @@ def gpu_s():
             continue
         if "drm-client-id" in f:
             busy = sum(int(v.split()[0]) for k, v in f.items() if k in ("drm-engine-render", "drm-engine-compute"))
-            seen[f["drm-client-id"]] = max(busy, seen.get(f["drm-client-id"], 0))
-    return sum(seen.values()) / 1e9
+            resident = sum(int(v.split()[0]) for k, v in f.items() if k.startswith("drm-resident-system"))
+            key = (f.get("drm-pdev"), f["drm-client-id"])
+            seen[key] = max((busy, resident), seen.get(key, (0, 0)))
+    return sum(x[0] for x in seen.values()) / 1e9, sum(x[1] for x in seen.values())
 
 
 class Capture(threading.Thread):
@@ -111,6 +113,8 @@ def new_frames(frames):
             continue
         times.append(t / 1e9)
         last = c
+    if not times:
+        return [], "no readable frames"
     return times, f"{wrong} frames out of order" if wrong else f"{unreadable} unreadable" if unreadable > len(frames) / 100 else None
 
 
@@ -121,14 +125,18 @@ def at(values, p):
 
 def window(secs):
     """One stretch of the running app; a phone that froze half way does not count as smooth"""
-    (cpu, _), gpu, t = cgroup(), gpu_s(), time.monotonic()
+    (cpu, _), (busy, _), t = cgroup(), gpu(), time.monotonic()
     cap = Capture(secs)
     times, wrong = new_frames(cap.result())
     wall, (cpu1, mem) = time.monotonic() - t, cgroup()
+    busy1, resident = gpu()
     times = [t for t in times if cap.end - secs <= t <= cap.end]
+    if not times:
+        wrong = wrong or "no new frames in the measurement window"
     gaps = [(b - a) * 1000 for a, b in zip([cap.end - secs, *times], [*times, cap.end])]
     return {"fps": round(len(times) / secs, 1), "p95_ms": round(at(gaps, .95), 1), "worst_ms": round(max(gaps)), "wrong": wrong,
-            "cpu_cores": round((cpu1 - cpu) / wall, 2), "gpu": round((gpu_s() - gpu) / wall, 3), "memory_mb": mem >> 20}
+            "cpu_cores": round((cpu1 - cpu) / wall, 2), "gpu": round((busy1 - busy) / wall, 3),
+            "gpu_resident_mb": resident >> 10, "memory_mb": mem >> 20}
 
 
 def tap_latencies(taps, frames):
@@ -136,8 +144,8 @@ def tap_latencies(taps, frames):
     out = []
     for i, t in enumerate(taps):
         end = taps[i + 1] if i + 1 < len(taps) else float("inf")
-        before = [m for ft, _, m in frames if ft < t]
-        out.append(next(((ft - t) / 1e6 for ft, _, m in frames if t <= ft < end and m != before[-1]), None) if before else None)
+        before = [m for ft, c, m in frames if ft < t and c >= 0]
+        out.append(next(((ft - t) / 1e6 for ft, c, m in frames if t <= ft < end and c >= 0 and m != before[-1]), None) if before else None)
     return out
 
 
@@ -167,12 +175,9 @@ def main():
     x("--phone", "phone", "terminate", BUNDLE, check=False)
     x("--phone", "phone", "launch", BUNDLE, "-probe")
     time.sleep(3)
-    end = time.time() + a.soak
     r = {**window(a.secs), **tapped(a.taps)}
-    while time.time() < end:
-        w = window(a.secs)
-        r.setdefault("soak", []).append(w)
-        time.sleep(max(0, min(30, end - time.time())))
+    if a.soak:
+        r["soak"] = [window(min(a.secs, a.soak - start)) for start in range(0, a.soak, a.secs)]
     print(json.dumps(r))
 
 

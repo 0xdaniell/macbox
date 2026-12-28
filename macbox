@@ -48,6 +48,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 SRC = Path(__file__).resolve().parent
@@ -59,7 +60,7 @@ ANGELS = (f"/work/data/runtimes/{RUNTIME}/extracted/Library/Developer/CoreSimula
           "/Contents/Resources/RuntimeRoot/System/Library/LaunchAngels")
 
 HOME = Path(os.environ.get("MACBOX_HOME") or Path.home() / ".local/share/macbox").resolve()
-NET = HOME / "net"
+NET = HOME / "net" / "shared"
 XCTEST = HOME / "xctest"        # Apple's test frameworks from the xip, their arm64 half
 PHONE_MB, RESERVE_MB = 2000, 6144       # a phone with an app; what stays free for everything else
 STALLED = 5                             # % of the last 10 s the host waited for memory: no new phone above it
@@ -103,19 +104,25 @@ def stalled():
 
 
 @contextlib.contextmanager
-def lock(name, waiting=None, wait=True):
+def lock(name, waiting=None, wait=True, shared=False):
     """Yields whether it is held: always, unless wait is False"""
     HOME.mkdir(parents=True, exist_ok=True)
-    with open(HOME / f".{name}.lock", "w") as f:
+    # Bound lock files even after thousands of disposable worktrees. Two names in the
+    # same bucket only wait for one another. Keep nested classes in separate buckets.
+    group = name.partition("-")[0]
+    if group in ("build", "deps", "metro", "install"):
+        name = f"{group}-{short(name)[:2]}"
+    mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+    with open(HOME / f".{name}.lock", "a") as f:
         try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f, mode | fcntl.LOCK_NB)
         except BlockingIOError:
             if not wait:
                 yield False
                 return
             if waiting:
                 say(waiting)
-            fcntl.flock(f, fcntl.LOCK_EX)
+            fcntl.flock(f, mode)
         yield True
 
 
@@ -146,8 +153,8 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:24] or "app"
 
 
-def short(text):
-    return hashlib.sha256(str(text).encode()).hexdigest()[:4]
+def short(text, digits=8):
+    return hashlib.sha256(str(text).encode()).hexdigest()[:digits]
 
 
 def native(d):
@@ -171,7 +178,7 @@ class Checkout:
         common = git(self.dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
         repo = Path(common).parent if common else self.root
         self.name = f"{slug(self.root.name)}-{short(self.dir)}"
-        self.project = f"{slug(repo.name)}-{short(f'{repo}/{self.rel}')}"
+        self.project = f"{slug(repo.name)}-{short(f'{repo}/{self.rel}', 4)}"  # stable compiler and pod cache paths
 
     @property
     def js(self):
@@ -207,6 +214,46 @@ def running(kind="phone"):
     return {n.removeprefix("macbox-") for n in out.split()}
 
 
+def usage(names):
+    """Sample all local cgroups in one interval. Fall back to Docker for remote or older engines."""
+    boxes = [f"macbox-{n}" for n in names]
+    if not boxes:
+        return {}
+    try:
+        groups = {}
+        lines = docker("inspect", "--format", "{{.Name}} {{.State.Pid}} {{.Id}}", *boxes, check=False).stdout
+        for line in lines.splitlines():
+            name, pid, ident = line.split()
+            path = Path(f"/proc/{pid}/cgroup").read_text().strip().removeprefix("0::/")
+            if ident not in path or ".." in Path(path).parts:
+                raise ValueError("not a local Docker cgroup")
+            groups[name.removeprefix("/macbox-")] = Path("/sys/fs/cgroup") / path
+        def cpu(d):
+            return int((d / "cpu.stat").read_text().split("usage_usec ")[1].split()[0])
+        start = time.monotonic()
+        before = {n: cpu(d) for n, d in groups.items()}
+        time.sleep(.12)
+        result = {}
+        for n, d in groups.items():
+            cores = (cpu(d) - before[n]) / 1e6 / (time.monotonic() - start)
+            cached = int((d / "memory.stat").read_text().split("inactive_file ")[1].split()[0])
+            used = max(0, int((d / "memory.current").read_text()) - cached)
+            result[n] = (f"{used >> 20}MiB", f"{cores:.1%}")
+        return result
+    except (OSError, ValueError, IndexError):
+        out = docker("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}", *boxes, check=False).stdout
+        return {n.removeprefix("macbox-"): (mem.split(" /")[0], cpu) for n, mem, cpu in (l.split("\t") for l in out.splitlines())}
+
+
+def prepare_net():
+    # Host users must not reach the sockets. Inside the bind mount, uid 1000 must
+    # be able to list peers to decide which phone should give back its memory.
+    NET.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    NET.parent.chmod(0o700)
+    NET.mkdir(exist_ok=True)
+    NET.chmod(0o755)
+
+
 class Phone:
     def __init__(self, name):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", name):
@@ -216,7 +263,10 @@ class Phone:
     def note(self, key, value=None):
         f = self.dir / key
         if value is None:
-            return f.read_text().strip() if f.exists() else ""
+            try:
+                return f.read_text().strip()
+            except FileNotFoundError:
+                return ""
         f.write_text(value)
 
     def used(self):
@@ -245,47 +295,55 @@ class Phone:
 
     def start(self, slim=False, image="macbox:phone", where=""):
         """Boots it, unless it runs. The container's own supervisor (image/supervise.py) does the rest."""
-        if self.up():
-            return self.used()
-        if docker("image", "inspect", image, check=False).returncode:
-            raise Fail(f"there is no saved phone {image.removeprefix('macbox-saved:')!r} (macbox ls)" if "saved" in image else "macbox is not set up: macbox setup")
         with lock("admit"):
-            # those still booting have not taken their memory yet
-            booting = [n for n in running() if not (NET / n / "ready").exists()]
-            free, need = available_mb() - PHONE_MB * len(booting), PHONE_MB + RESERVE_MB
-            if free < need or stalled() > STALLED:
-                raise Fail(f"no room for another iPhone: {free} MB of memory available, {need} needed"
-                           f"{', and the machine is short of memory right now' if stalled() > STALLED else ''}. "
-                           f"In use: {', '.join(sorted(running())) or 'none'} (macbox ls; macbox -p NAME down for one of yours)")
-            docker("rm", "-f", self.box, check=False)
-            shutil.rmtree(self.dir, ignore_errors=True)
-            self.dir.mkdir(parents=True)
-            self.dir.chmod(0o777)       # the phone's user has another id on this host; NET itself is only ours
-            self.note("use", "")
-            self.note("where", where)
-            run, tmp = "uid=1000,gid=1000", "/run/user/1000"
-            docker("run", "-d", "--rm", "--name", self.box, "--label", "macbox=phone", "--init", "--hostname", "phone",
-                   "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                   "--security-opt", f"seccomp={seccomp()}", "--network", os.environ.get("MACBOX_NETWORK", "bridge"),
-                   "--memory", f"{PHONE_CAP}g", "--memory-swap", f"{PHONE_CAP}g", "--oom-score-adj", "1000", "--cpus", "8",
-                   "--cpu-shares", "512", "--pids-limit", "3000", "--shm-size", "256m", "--device", "/dev/dri/renderD128",
-                   # the ring of finished frames, in memory: on a disk its write-back stops the screen for seconds
-                   "--tmpfs", f"{tmp}:size=256m,mode=700,{run}", "--tmpfs", f"/work/tmp:size=512m,{run}",
-                   "--mount", f"type=tmpfs,destination={ANGELS},tmpfs-mode=1777", "-e", f"ANGELS={ANGELS}",
-                   "-v", f"{HOME}/x86sim:/work/data/app:ro", "-v", f"{HOME}/runtimes:/work/data/runtimes:ro",
-                   "-v", f"{HOME}/aot:/work/cache/{AOT}:ro", "-v", f"{HOME}/ocr:/work/.cache/x86sim/ocr:ro",
-                   "-v", f"{HOME}/angels:/macbox/angels:ro", "-v", f"{SRC}/image:/macbox/image:ro", "-v", f"{SRC}/bench:/macbox/bench:ro",
-                   *(["-v", f"{XCTEST}:/macbox/platforms:ro", "-e", "X86SIM_XCTEST_PLATFORMS=/macbox/platforms"] if XCTEST.is_dir() else []),
-                   "-v", f"{NET}:/net", "-v", f"{HOME}/apps:/apps:ro", "-e", f"A64_DROP={DROP}", "-e", f"MACBOX_IDLE={IDLE}",
-                   *(["-e", "MACBOX_SLIM=1"] if slim else []), image, "/macbox/image/supervise.py", "phone", self.name)
-        t = time.time()
+            alive = running()
+            if self.name in alive:
+                self.used()
+                if (self.dir / "ready").exists():
+                    return
+            else:
+                self.create(slim, image, where, alive)
+        t = time.monotonic()
         while not (self.dir / "ready").exists():
             if (why := self.note("ended")) or not self.up():
                 raise Fail(f"the iPhone did not start: {why or 'its container ended'}")
-            if time.time() - t > 300:
+            if time.monotonic() - t > 300:
+                self.stop()
                 raise Fail("the iPhone did not reach its home screen in 5 minutes: macbox doctor")
-            time.sleep(0.1)
-        say(f"iPhone {self.name} is up ({time.time() - t:.0f} s)")
+            time.sleep(0.2)
+        say(f"iPhone {self.name} is up ({time.monotonic() - t:.0f} s)")
+
+    def create(self, slim, image, where, alive):
+        if docker("image", "inspect", image, check=False).returncode:
+            raise Fail(f"there is no saved phone {image.removeprefix('macbox-saved:')!r} (macbox ls)" if "saved" in image else "macbox is not set up: macbox setup")
+        # those still booting have not taken their memory yet
+        booting = [n for n in alive if not (NET / n / "ready").exists()]
+        free, need = available_mb() - PHONE_MB * len(booting), PHONE_MB + RESERVE_MB
+        if free < need or stalled() > STALLED:
+            raise Fail(f"no room for another iPhone: {free} MB of memory available, {need} needed"
+                       f"{', and the machine is short of memory right now' if stalled() > STALLED else ''}. "
+                       f"In use: {', '.join(sorted(alive)) or 'none'} (macbox ls; macbox -p NAME down for one of yours)")
+        prepare_net()
+        shutil.rmtree(self.dir, ignore_errors=True)
+        self.dir.mkdir(parents=True)
+        self.dir.chmod(0o777)       # the phone's user has another id on this host; NET itself is only ours
+        self.note("use", "")
+        self.note("where", where)
+        run, tmp = "uid=1000,gid=1000", "/run/user/1000"
+        docker("run", "-d", "--rm", "--name", self.box, "--label", "macbox=phone", "--init", "--hostname", "phone",
+               "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+               "--security-opt", f"seccomp={seccomp()}", "--network", os.environ.get("MACBOX_NETWORK", "bridge"),
+               "--memory", f"{PHONE_CAP}g", "--memory-swap", f"{PHONE_CAP}g", "--oom-score-adj", "1000", "--cpus", "8",
+               "--cpu-shares", "512", "--pids-limit", "3000", "--shm-size", "256m", "--device", "/dev/dri/renderD128",
+               # the ring of finished frames, in memory: on a disk its write-back stops the screen for seconds
+               "--tmpfs", f"{tmp}:size=256m,mode=700,{run}", "--tmpfs", f"/work/tmp:size=512m,{run}",
+               "--mount", f"type=tmpfs,destination={ANGELS},tmpfs-mode=1777", "-e", f"ANGELS={ANGELS}",
+               "-v", f"{HOME}/x86sim:/work/data/app:ro", "-v", f"{HOME}/runtimes:/work/data/runtimes:ro",
+               "-v", f"{HOME}/aot:/work/cache/{AOT}:ro", "-v", f"{HOME}/ocr:/work/.cache/x86sim/ocr:ro",
+               "-v", f"{HOME}/angels:/macbox/angels:ro", "-v", f"{SRC}/image:/macbox/image:ro", "-v", f"{SRC}/bench:/macbox/bench:ro",
+               *(["-v", f"{XCTEST}:/macbox/platforms:ro", "-e", "X86SIM_XCTEST_PLATFORMS=/macbox/platforms"] if XCTEST.is_dir() else []),
+               "-v", f"{NET}:/net", "-v", f"{HOME}/apps:/apps:ro", "-e", f"A64_DROP={DROP}", "-e", f"MACBOX_IDLE={IDLE}",
+               *(["-e", "MACBOX_SLIM=1"] if slim else []), image, "/macbox/image/supervise.py", "phone", self.name)
 
     def link(self, port, sock):
         """The phone's localhost:PORT is that socket in NET"""
@@ -310,8 +368,11 @@ def seccomp():
     for rule in p["syscalls"]:
         rule["names"] = [n for n in rule["names"] if n not in ("inotify_init", "inotify_init1")]
     out = HOME / "seccomp.json"
-    if not out.exists() or out.read_text() != json.dumps(p):
-        out.write_text(json.dumps(p))
+    data = json.dumps(p)
+    if not out.exists() or out.read_text() != data:
+        with tempfile.NamedTemporaryFile(mode="w", dir=HOME, delete=False) as f:
+            f.write(data)
+        os.replace(f.name, out)
     return out
 
 
@@ -363,7 +424,7 @@ class Build:
         native code: an app built for it serves every later edit, worktree and agent. Otherwise it is every file."""
         if self.kind != "debug" or not self.c.expo:
             return self.state()
-        r = dev("/macbox/image/build.sh", "key", mounts=[f"{self.c.root}:{self.at}:ro"], cwd=f"{self.at}/{self.c.rel}")
+        r = dev("/macbox/image/build.sh", "key", mounts=[f"{self.c.root}:{self.at}:ro", *self.links()], cwd=f"{self.at}/{self.c.rel}")
         h = r.stdout.strip()
         return hashlib.sha256(f"{h} {toolchain()} {self.c.project}".encode()).hexdigest()[:16] if r.returncode == 0 and h else None
 
@@ -374,26 +435,30 @@ class Build:
         for f in sorted(files):
             with contextlib.suppress(OSError):
                 s = f.lstat()
-                h.update(f"{f.relative_to(self.c.root)} {s.st_size} {s.st_mtime_ns}\n".encode())
+                h.update(f"{f.relative_to(self.c.root)} {s.st_size} {s.st_mtime_ns} {s.st_ctime_ns}\n".encode())
         return h.hexdigest()[:16]
 
     def app(self, force=False):
         """The .app's folder in HOME/apps, built if need be"""
         toolchain()
-        self.base.mkdir(parents=True, exist_ok=True)
-        if self.c.js:
-            self.deps()
-        key = self.key()
-        if key and not force and (hit := kept(key)):
-            say("nothing to compile: the app is built already")
-            return hit
         with lock(f"build-{self.base.name}", "another build of this project is running: waiting for it"):
-            if key and not force and (hit := kept(key)):
+            self.base.mkdir(parents=True, exist_ok=True)
+            if self.c.js:
+                with lock(f"deps-{self.c.name}"):
+                    self.deps()
+            key = self.key()
+            if key and not force and (hit := self.product(HOME / "apps" / key)):
+                os.utime(hit.parent)
+                say(f"nothing to compile: reusing {'tests' if self.kind == 'tests' else 'the built app'}")
                 return hit
             with slot():
                 need = 6000 if self.c.js else 3000      # measured peaks: 4.1 GB for an Expo app on 20 cores, 0.45 GB for a small Swift one
+                if stalled() > STALLED:
+                    raise Fail("the host is stalled on memory: retry when memory pressure falls (macbox ls)")
                 if (free := available_mb()) < need:
-                    raise Fail(f"this build needs {need} MB of memory, {free} are available (macbox ls shows what macbox uses)")
+                    raise Fail(f"this build needs {need} MiB of memory, {free} are available (macbox ls shows what macbox uses)")
+                # If this build fails or is interrupted, the next sweep must count what it left.
+                (self.base / ".size").unlink(missing_ok=True)
                 return self.make(key)
 
     def deps(self):
@@ -402,9 +467,10 @@ class Build:
             return
         say("installing the JavaScript packages")
         self.log.write_text("")
-        for _ in range(2):      # a registry drops a download now and then
-            if not dev("/macbox/image/build.sh", "deps", mounts=[f"{self.c.root}:{self.at}"], cwd=f"{self.at}/{self.c.rel}", log=self.log).returncode:
-                return
+        with slot():
+            for _ in range(2):      # a registry drops a download now and then
+                if not dev("/macbox/image/build.sh", "deps", mounts=[f"{self.c.root}:{self.at}"], cwd=f"{self.at}/{self.c.rel}", log=self.log).returncode:
+                    return
         for p in [d, *d.parents]:       # there was none before: half of one must not pass for all of it
             if (p / "node_modules").is_dir() and (p == self.c.root or self.c.root in p.parents):
                 wipe(p / "node_modules")
@@ -459,9 +525,8 @@ class Build:
         out.rename(dest)
         os.utime(self.base)
         for d in (self.base, dest):
-            (d / ".size").write_text(subprocess.run(["du", "-sm", d], capture_output=True, text=True).stdout.split()[0])
+            measure_size(d)
         say(f"built in {time.time() - t:.0f} s")
-        sweep()
         return self.product(dest)
 
     def product(self, d):
@@ -502,6 +567,17 @@ class Build:
         return [f"{p}:{p}:ro" for p in found if p.is_dir() and self.c.root not in p.parents]
 
 
+def cache_command(d, *command, writable=False):
+    """Some pods keep their archive uid. Rootless Docker can access those files in its user namespace."""
+    # This fallback only operates on a real subtree of our cache. In particular, never
+    # follow a checkout's symlink or mount a project as a writeable cleanup target.
+    if HOME not in d.parents or d.resolve() != d:
+        raise Fail(f"cannot access {d} as a macbox cache directory")
+    return docker("run", "--rm", "--read-only", "--network", "none", "--security-opt", "no-new-privileges",
+                  "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", "-v", f"{d}:/data:{'rw' if writable else 'ro'}",
+                  "macbox:dev", *command).stdout
+
+
 def wipe(d):
     """rm -rf, also through folders without write permission: build tools and overlay mounts leave some"""
     def allow(f, path, _):
@@ -512,21 +588,17 @@ def wipe(d):
                 return shutil.rmtree(path)
         f(path)
     if d.exists():
-        shutil.rmtree(d, onexc=allow)
+        try:
+            shutil.rmtree(d, onexc=allow)
+        except PermissionError:
+            cache_command(d, "find", "/data", "-mindepth", "1", "-delete", writable=True)
+            d.rmdir()
 
 
 def wipe_dir(d):
     wipe(d)
     d.mkdir(parents=True)
     return d
-
-
-def kept(key):
-    d = HOME / "apps" / key
-    app = next(d.glob("*.app"), None)
-    if app:
-        os.utime(d)
-    return app
 
 
 def tail(f, n=25):
@@ -542,21 +614,59 @@ def errors(log, at="", root=""):
     return "\n".join(l[:400] for l in (placed or hits)[:15]) or tail(log)
 
 
+def measure_size(d):
+    result = subprocess.run(["du", "-sm", d], capture_output=True, text=True)
+    size = (result.stdout if result.returncode == 0 else cache_command(d, "du", "-sm", "/data")).split()
+    if not size or not size[0].isdigit():
+        raise Fail(f"could not measure {d}: check disk space and permissions with macbox doctor")
+    (d / ".size").write_text(size[0])
+    return int(size[0])
+
+
+def trim_shared_cache(d, limit_mb, everything):
+    if not d.is_dir():
+        return
+    stamp = d / ".size"
+    stale = not stamp.exists() or time.time() - stamp.stat().st_mtime > 3600
+    if everything or (stale and measure_size(d) > limit_mb):
+        wipe(d)
+
+
 def sweep(everything=False):
     """Bounded by design: what was used last stays, up to the size in KEEP"""
     for folder, gb in KEEP.items():
         d, total = HOME / folder, 0
-        for p in sorted(d.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []:
-            total += int((p / ".size").read_text()) if (p / ".size").exists() else 0
-            if total <= gb << 10 and not everything:
-                continue
+        if not d.is_dir():
+            continue
+        for p in sorted((p for p in d.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True):
             with lock(f"build-{p.name}" if folder == "builds" else "apps", wait=False) as free:
-                if free:        # not under a build that is running
-                    wipe(p)
+                if not free:
+                    continue
+                if not everything:
+                    f = p / ".size"
+                    value = f.read_text() if f.is_file() else ""
+                    size = int(value) if value.isdigit() else measure_size(p)
+                    if total + size <= gb << 10:
+                        total += size
+                        continue
+                    # A single large app must survive at least until the caller can install it.
+                    if folder == "apps" and not total:
+                        total += size
+                        continue
+                wipe(p)
+    if everything:
+        wipe(HOME / "dev/.cache/ccache")
+    for path in (".npm/_cacache", "Library/Caches/CocoaPods", ".cache/org.swift.swiftpm"):
+        trim_shared_cache(HOME / "dev" / path, 2048, everything)
+    metros = running("metro")
+    if not metros:
+        trim_shared_cache(HOME / "metro", 2048, everything)
     alive = running()
     for d in NET.iterdir() if NET.is_dir() else ():
         if d.is_dir() and d.name not in alive and time.time() - d.stat().st_mtime > 86400:
             shutil.rmtree(d, ignore_errors=True)
+        elif d.name.startswith("metro-") and d.stem not in metros and d.suffix == ".log" and time.time() - d.stat().st_mtime > 86400:
+            d.unlink(missing_ok=True)
 
 
 # -- Metro
@@ -564,22 +674,27 @@ def sweep(everything=False):
 def metro(c, phone):
     """One Metro for a checkout, shared by its phones. No port of this machine is used, so agents never collide."""
     ident = c.name
-    if ident not in {n.removeprefix("metro-") for n in running("metro")}:
-        cmd = ["npx", "expo", "start", "--port", "8081", "--localhost"] if c.expo else ["npx", "react-native", "start", "--port", "8081", "--host", "127.0.0.1"]
-        docker("rm", "-f", f"macbox-metro-{ident}", check=False)
-        (HOME / "metro").mkdir(exist_ok=True)
-        links = [a for m in Build(c).links() for a in ("-v", m)]
-        docker("run", "-d", "--rm", "--init", "--name", f"macbox-metro-{ident}", "--label", "macbox=metro", "--cap-drop", "ALL",
-               "--security-opt", "no-new-privileges", "--memory", "3g", "--memory-swap", "3g", "--oom-score-adj", "950", "--cpu-shares", "512",
-               "-v", f"{c.root}:{c.root}", *links, "-v", f"{NET}:/net", "-v", f"{HOME}/metro:/tmp", "-v", f"{SRC}/image:/macbox/image:ro",
-               "-e", "HOME=/tmp", "-e", "CI=false", "-e", "BROWSER=none", "-e", "EXPO_NO_TELEMETRY=1", "-w", c.dir, "macbox:dev",
-               "/macbox/image/supervise.py", "metro", ident, *cmd)
-    phone.link(8081, f"metro-{ident}.sock")
+    with lock(f"metro-{ident}"):
+        if f"metro-{ident}" not in running("metro"):
+            start_metro(c, ident)
+        phone.link(8081, f"metro-{ident}.sock")
     end = time.time() + 90
     while not answers(NET / f"metro-{ident}.sock"):     # an app opened before that shows a red screen and stays there
-        if time.time() > end or ident not in {n.removeprefix("metro-") for n in running("metro")}:
+        if time.time() > end or f"metro-{ident}" not in running("metro"):
             raise Fail(f"Metro did not start:\n{metro_log(phone)[-1500:]}")
         time.sleep(0.3)
+
+
+def start_metro(c, ident):
+    cmd = ["npx", "expo", "start", "--port", "8081", "--localhost"] if c.expo else ["npx", "react-native", "start", "--port", "8081", "--host", "127.0.0.1"]
+    docker("rm", "-f", f"macbox-metro-{ident}", check=False)
+    (HOME / "metro").mkdir(exist_ok=True)
+    links = [a for m in Build(c).links() for a in ("-v", m)]
+    docker("run", "-d", "--rm", "--init", "--name", f"macbox-metro-{ident}", "--label", "macbox=metro", "--cap-drop", "ALL",
+           "--security-opt", "no-new-privileges", "--memory", "3g", "--memory-swap", "3g", "--oom-score-adj", "950", "--cpu-shares", "512",
+           "-v", f"{c.root}:{c.root}", *links, "-v", f"{NET}:/net", "-v", f"{HOME}/metro:/tmp", "-v", f"{SRC}/image:/macbox/image:ro",
+           "-e", "HOME=/tmp", "-e", "CI=false", "-e", "BROWSER=none", "-e", "EXPO_NO_TELEMETRY=1", "-w", c.dir, "macbox:dev",
+           "/macbox/image/supervise.py", "metro", ident, *cmd)
 
 
 def answers(sock):
@@ -596,7 +711,7 @@ def answers(sock):
 def cmd_run(phone, args):
     release, force, slim = take(args, "--release"), take(args, "--force"), take(args, "--slim")
     image = saved(args)
-    c = Checkout(args[0] if args else ".")
+    c = Checkout(args[0] if args else here())
     build = Build(c, "release" if release else "debug")
     with concurrent.futures.ThreadPoolExecutor() as pool:       # the phone boots while the app builds
         up = pool.submit(phone.start, slim, image, str(c.dir))
@@ -647,9 +762,13 @@ def install(phone, app):
     bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
     apps = HOME / "apps"
     if apps not in app.parents:
-        dest = wipe_dir(apps / f"given-{short(app)}")
-        shutil.copytree(app, dest / app.name, symlinks=True)
-        app = dest / app.name
+        # Two agents may install the same external build on different devices.
+        # Hold the lock through the install so one cannot remove the other's source.
+        name = f"given-{short(app)}"
+        with lock(f"install-{name}"):
+            dest = wipe_dir(apps / name)
+            shutil.copytree(app, dest / app.name, symlinks=True)
+            return install(phone, dest / app.name)
     this = f"{app} {app.stat().st_ino} {app.stat().st_mtime_ns}"        # a forced build has the same path and is another app
     if phone.note("app") != this:
         phone.x("install", f"/apps/{app.relative_to(apps)}")
@@ -705,19 +824,20 @@ def cmd_down(phone, args):
 
 def cmd_build(_phone, args):
     release, force = take(args, "--release"), take(args, "--force")
-    print(Build(Checkout(args[0] if args else "."), "release" if release else "debug").app(force))
+    print(Build(Checkout(args[0] if args else here()), "release" if release else "debug").app(force))
 
 
 def cmd_test(phone, args):
     """The project's XCTest and Swift Testing tests. Options (--only-testing A/B/c) go to x86Sim"""
-    where = args.pop(0) if args and not args[0].startswith("-") else "."
+    where = args.pop(0) if args and not args[0].startswith("-") else here()
+    build = Build(Checkout(where), "tests")
     with concurrent.futures.ThreadPoolExecutor() as pool:
         up = pool.submit(phone.start, False, "macbox:phone", str(Path(where).resolve()))
-        build = Build(Checkout(where), "tests")
         run = build.app()
         up.result()
     there = f"/apps/{run.parent.relative_to(HOME / 'apps')}"
     what = ["--xctestrun", f"{there}/{run.name}"] if run.suffix == ".xctestrun" else [a for b in sorted(run.parent.glob("*.xctest")) for a in ("--test-bundle", f"{there}/{b.name}")]
+    phone.note("app", "")  # a hosted test installs its own build, even on failure
     r = phone.x("test", "phone", *what, *args, on=False, check=False)
     print((r.stdout + r.stderr).replace(f"{build.at}/", f"{build.c.root}/"), end="")
     return r.returncode
@@ -759,7 +879,7 @@ def cmd_logs(phone, args):
     if what == "metro":
         print(metro_log(phone) or "no Metro here", end="")
     elif what == "build":
-        c = Checkout(".")
+        c = Checkout(here())
         f = max((HOME / "builds").glob(f"{c.project}*/log"), key=os.path.getmtime, default=None)
         print(f.read_text(errors="replace") if f else "no build of this project yet")
     else:
@@ -811,13 +931,14 @@ def cmd_save(phone, args):
 
 def cmd_ls(_phone, args):
     alive = sorted(running())
-    use = {}
-    if alive:
-        out = docker("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}", *(f"macbox-{n}" for n in alive), check=False).stdout
-        use = {l.split("\t")[0].removeprefix("macbox-"): l.split("\t")[1:] for l in out.splitlines()}
-    rows = [{"phone": n, "memory": use.get(n, ["?"])[0].split(" /")[0], "cpu": use.get(n, ["", "?"])[1],
-             "unused_s": int(time.time() - (NET / n / "use").stat().st_mtime), "app": Phone(n).note("bundle"), "checkout": Phone(n).note("where")} for n in alive]
-    room = max(0, (available_mb() - RESERVE_MB) // PHONE_MB) if stalled() <= STALLED else 0
+    use, rows = usage(alive), []
+    for n in alive:
+        with contextlib.suppress(FileNotFoundError):
+            mem, cpu = use.get(n, ("?", "?"))
+            rows.append({"phone": n, "memory": mem, "cpu": cpu, "unused_s": int(time.time() - (NET / n / "use").stat().st_mtime),
+                         "app": Phone(n).note("bundle"), "checkout": Phone(n).note("where")})
+    booting = sum(not (NET / n / "ready").exists() for n in alive)
+    room = max(0, (available_mb() - RESERVE_MB) // PHONE_MB - booting) if stalled() <= STALLED else 0
     images = docker("images", "macbox-saved", "--format", "{{.Tag}}").stdout.split()
     if take(args, "--json"):
         print(json.dumps({"phones": rows, "room": room, "available_mb": available_mb(), "saved": images}, indent=1))
@@ -835,27 +956,31 @@ def cmd_doctor(_phone, _args):
         nonlocal bad
         bad += not ok
         print(f"{'ok ' if ok else 'FIX'}  {good if ok else fix}")
+    if not shutil.which("docker"):
+        raise Fail("install rootless Docker first: https://docs.docker.com/engine/security/rootless/")
     info = docker("info", "--format", "{{.SecurityOptions}}", check=False)
     check(info.returncode == 0, "Docker answers", "Docker does not answer: install it, rootless is best (https://docs.docker.com/engine/security/rootless/)")
     check("rootless" in info.stdout, "Docker is rootless", "Docker runs as root: not tested, and files of a build would belong to root")
     check(os.access("/dev/dri/renderD128", os.R_OK | os.W_OK), "a GPU for the phones", "no access to /dev/dri/renderD128: sudo usermod -aG render $USER, then log in again")
     check(shutil.which("git"), "git", "git is missing")
     n = int(Path("/proc/sys/fs/inotify/max_user_instances").read_text())
-    check(n >= 512, "file watches", f"fs.inotify.max_user_instances is {n}: apps that watch a file are not told of changes. "
-          "echo fs.inotify.max_user_instances=4096 | sudo tee /etc/sysctl.d/90-macbox.conf && sudo sysctl --system")
-    ksm = Path("/sys/kernel/mm/ksm/run")
-    check(ksm.exists() and ksm.read_text().strip() == "1", "same-page merging", "optional, more phones in the same memory: "
-          "echo 'w /sys/kernel/mm/ksm/run - - - - 1' | sudo tee /etc/tmpfiles.d/macbox-ksm.conf && sudo systemd-tmpfiles --create /etc/tmpfiles.d/macbox-ksm.conf")
+    if n < 512:
+        print(f"NOTE fs.inotify.max_user_instances is {n}. File watches inside phones are disabled to protect other processes. "
+              "If an app needs file watches, ask the host administrator about raising the limit.")
     check(not docker("image", "inspect", "macbox:phone", check=False).returncode, "the iPhone", "not set up: macbox setup")
     check((HOME / "dev/.macbox").exists(), f"the toolchain ({tail(HOME / 'dev/.macbox')})", "no toolchain, so no builds: macbox setup --xip XCODE.xip")
-    print(f"     {available_mb()} MB of memory available, {shutil.disk_usage(HOME).free >> 30} GB of disk")
+    disk = next(p for p in (HOME, *HOME.parents) if p.exists())
+    print(f"     {available_mb()} MiB of memory available, {shutil.disk_usage(disk).free >> 30} GiB of disk")
     return 1 if bad else 0
 
 
 def cmd_gc(_phone, args):
     before = shutil.disk_usage(HOME).free
-    sweep(take(args, "--all"))
-    docker("image", "prune", "-f", "--filter", "label=macbox", check=False)
+    with lock("cache", wait=False) as free:
+        if not free:
+            raise Fail("a build, installation or test is using the cache: run macbox gc again after it ends")
+        sweep(take(args, "--all"))
+        docker("image", "prune", "-f", "--filter", "label=macbox", check=False)
     print(f"freed {(shutil.disk_usage(HOME).free - before) >> 20} MB")
 
 
@@ -921,7 +1046,12 @@ def main():
         return 0
     what, *args = args
     # the phone of the app's folder, wherever in its checkout the command is given
-    checkout = Checkout(args[0] if what == "run" and args and not args[0].startswith("-") else here())
+    paths = args.copy()
+    if what == "run":
+        saved(paths)
+        for flag in ("--force", "--slim", "--release"):
+            take(paths, flag)
+    checkout = Checkout(paths[0] if what in ("run", "test") and paths and not paths[0].startswith("-") else here())
     phone = Phone(whose(checkout, named))
     if what == "x" and args[:1] == ["dev"]:
         raise Fail("the toolchain is not in the iPhone: macbox build, run and test use it for you (macbox new NAME starts a project)")
@@ -932,6 +1062,18 @@ def main():
         print("\n".join(l for l in __doc__.splitlines() if re.match(rf"  macbox {what}\b", l)) or __doc__)
         return 0
     if command:
+        if what in ("run", "build", "test", "install"):
+            # Keep a product alive across the gap between returning its path and using it on a phone.
+            try:
+                with lock("cache", shared=True):
+                    return command(phone, args) or 0
+            finally:
+                try:
+                    with lock("cache", wait=False) as free:
+                        if free:
+                            sweep()
+                except (OSError, Fail) as e:
+                    say(f"cache cleanup failed: {e} (retry with macbox gc)")
         return command(phone, args) or 0
     return phone.x(what, *args, capture=False, check=False, stdin=None).returncode      # tap, type, swipe, expect, ...
 
@@ -940,14 +1082,16 @@ def whose(checkout, named):
     """-p dark is this checkout's own second iPhone, never one of another agent; a full name from `macbox ls` is that one"""
     if not named or named == checkout.name or named in running():
         return named or checkout.name
-    return f"{named}-{checkout.name}"[:41]
+    if len(named) > 40 - len(checkout.name):
+        raise Fail(f"choose a shorter phone name (at most {40 - len(checkout.name)} characters for this checkout)")
+    return f"{named}-{checkout.name}"
 
 
 def here():
     """The nearest folder upward that holds an app, so commands work from its subfolders too"""
     d = Path.cwd()
     for p in [d, *d.parents]:
-        if any((p / f).exists() for f in ("app.json", "app.config.js", "app.config.ts", "Podfile", "xtool.yml", "pubspec.yaml")) or list(p.glob("*.xcodeproj")):
+        if native(p) or any((p / f).exists() for f in ("Package.swift", "project.yml", "xtool.yml", "pubspec.yaml")) or list(p.glob("*.xcodeproj")) or list(p.glob("*.xcworkspace")):
             return p
         if (p / ".git").exists():
             break

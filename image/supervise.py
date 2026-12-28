@@ -65,6 +65,26 @@ def why_end(name, idle, net=NET, mem=None, now=None, stall=0.0):
     return None
 
 
+def last_exit():
+    latest = 0
+    for path in glob.glob(f"{NET}/*/ended"):
+        try:
+            latest = max(latest, os.stat(path).st_mtime)
+        except FileNotFoundError:     # down raced with the scan
+            pass
+    return latest
+
+
+def using_metro(sock):
+    for link in glob.glob(f"{NET}/*/8081"):
+        try:
+            if os.path.basename(os.readlink(link)) == os.path.basename(sock) and age(os.path.dirname(link) + "/alive") < 10:
+                return True
+        except FileNotFoundError:
+            pass
+    return False
+
+
 async def pump(reader, writer):
     try:
         while data := await reader.read(1 << 18):
@@ -139,8 +159,10 @@ async def phone(name):
             if port.isdigit() and port not in carried:
                 carried[port] = await asyncio.start_server(carry(lambda p=link: asyncio.open_unix_connection(p)), "127.0.0.1", int(port))
         # The average falls slowly after a phone has ended: the next one is judged on it only 15 s later
-        ended = max((os.stat(p).st_mtime for p in glob.glob(f"{NET}/*/ended")), default=0)
-        found = why_end(name, idle, stall=stalled() if time.time() > max(calm, ended + 15) else 0.0)
+        pressure = stalled()
+        if pressure >= STALLED and time.time() < max(calm, last_exit() + 15):
+            pressure = 0.0
+        found = why_end(name, idle, stall=pressure)
         low = low + 1 if found else 0
         why = found if low >= 2 else booting.result() if booting.done() else None
         await asyncio.sleep(1)
@@ -157,8 +179,7 @@ async def metro(ident, command):
     await offer(8081, sock)
     alone = 0
     while child.poll() is None and alone < METRO_IDLE:
-        used = [p for p in glob.glob(f"{NET}/*/8081") if os.path.basename(os.readlink(p)) == os.path.basename(sock)]
-        alone = 0 if any(age(os.path.dirname(p) + "/alive") < 10 for p in used) else alone + 1
+        alone = 0 if using_metro(sock) else alone + 1
         if os.path.getsize(log) > LOG_MAX:
             os.truncate(log, 0)
         await asyncio.sleep(1)

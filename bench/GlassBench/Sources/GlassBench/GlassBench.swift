@@ -1,4 +1,4 @@
-// GlassBench: a steady, repeatable iOS 26 UI load for measuring the simulator.
+// GlassBench: a steady, repeatable UIKit load for measuring the simulator.
 // A table of cards scrolls by itself at a fixed speed (time-based, so a dropped
 // frame skips content rather than slowing the scroll) under a glass navigation bar,
 // a glass tab bar and a floating glass toolbar with a glass button that keeps pulsing.
@@ -7,13 +7,11 @@
 // -probe (an input marker, see below).
 //
 // The input marker (-probe): a 30 pt square at (21, 160) pt that flips between white and black on every
-// tap, on the Darwin notification dev.macbox.glassbench.toggle (`simctl spawn <udid> notifyutil -p ...`) and
-// on every glassbench://toggle URL (`simctl openurl`). The bench times from the injection to the
-// first surface whose marker flipped (bench/README.md, "input proxy").
+// tap, on the Darwin notification dev.macbox.glassbench.toggle and on every glassbench://toggle URL.
+// bench/frames.py times from touch down to the first published frame whose marker flipped.
 //
 // The frame strip: every display-link tick draws a 16-bit counter as blocks at the top left, so a
-// frame can be told apart from the one before it all the way to a viewer (simfps --strip at the
-// simulator's screen, bench/panelbench.py through Simlock's gateway, panel-hook.js in T3's Device panel):
+// frame can be told apart from the one before it in the framebuffer ring.
 // 18 squares of 20 pt from (21, 120) pt: white, black (the references), then bit 0..15 (white = 1).
 // Gaps in the counter are frames lost, repeats are frames shown twice.
 import UIKit
@@ -24,8 +22,7 @@ let showStrip = !launchArgs.contains("-nostrip")
 let isStatic = launchArgs.contains("-static")
 let showProbe = launchArgs.contains("-probe")
 
-/// The input marker: white until toggled, then black, then white again. It follows the system appearance
-/// until the first toggle, so `simctl ui appearance` flips it too (the bench's fallback injection).
+/// The marker follows the system appearance until the first toggle.
 final class ProbeMarker: UIView {
     private var dark = false
     init() {
