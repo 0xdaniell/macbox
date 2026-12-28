@@ -544,13 +544,15 @@ cmd_ssh_bootstrap() {  # types into the desktop's Terminal: this host's key, the
 }
 
 cmd_provision() {
+  [[ "$MACBOX_SIM_PREFIX$MACBOX_POOL" != *$'\n'* ]] || die "MACBOX_SIM_PREFIX and MACBOX_POOL must each fit on one line"
   ssh_ok || die "ssh $MACBOX_SSH_HOST doesn't answer: macbox next"
   [ -x "$REPO/src/guest/macbox-guest" ] || die "src/guest/macbox-guest is missing from this checkout"
   say "== copying src/guest/ to ~/.macbox on the Mac"
   guest 'mkdir -p ~/.macbox'
   tar -C "$REPO/src/guest" -cf - . | guest 'tar -C ~/.macbox -xf -'
-  # The guest side's settings (macbox-guest reads ~/.macbox/config.env).
-  printf 'MACBOX_SIM_PREFIX=%q\nMACBOX_POOL=%q\n' "$MACBOX_SIM_PREFIX" "$MACBOX_POOL" | guest 'cat > ~/.macbox/config.env'
+  # The guest side's settings. macbox-guest reads the lines itself, without a shell, so no %q: its load_env takes the
+  # value between the quotes as it is.
+  printf 'MACBOX_SIM_PREFIX="%s"\nMACBOX_POOL="%s"\n' "$MACBOX_SIM_PREFIX" "$MACBOX_POOL" | guest 'cat > ~/.macbox/config.env'
   local subs=("$@"); [ ${#subs[@]} -gt 0 ] || subs=(base tools "stream-settings install")
   local s
   for s in "${subs[@]}"; do

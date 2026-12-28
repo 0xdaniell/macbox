@@ -32,8 +32,8 @@ if [ ! -d node_modules/node-swift ]; then
 fi
 
 # Thunks for CoreDeviceShim (done once; marked by the comment line).
-S=Sources/CoreDeviceShim/CoreDeviceTrampolines.S
-if [ -f "$S" ] && ! grep -q "x86_64 thunks" "$S"; then
+for S in Sources/CoreDeviceShim/*.S; do
+  [ -f "$S" ] && ! grep -q "x86_64 thunks" "$S" || continue
   perl -0pi -e '
     my @t; while (/^\.long (_\w+) - (_\w+Descriptor)$/mg) { push @t, $1 }
     if (@t) {
@@ -43,12 +43,12 @@ if [ -f "$S" ] && ! grep -q "x86_64 thunks" "$S"; then
       s/^\.data$/$th.data/m;
       s/^\.long (_\w+) - (_\w+Descriptor)$/.long SSCD_LOCAL($1) - $2/mg;
     }' "$S"
-fi
+done
 
 # Flush each H.264 frame (done once; marked by the comment line).
 E=Sources/SimNative/H264Encoder.swift
 if [ -f "$E" ] && ! grep -q "x86_64 software encoder" "$E"; then
-  perl -0pi -e 's/(            if status != noErr \{\n                completion\.resume\(returning: nil\)\n            \})/$1 else {\n                \/\/ x86_64 software encoder: emit this frame now instead of after the look-ahead.\n                VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: presentationTimeStamp)\n            }/' "$E"
+  perl -0pi -e 's/(            if status != noErr \{\n                completion\.resume\(returning: (?:nil|\.failed)\)\n            \})/$1 else {\n                \/\/ x86_64 software encoder: emit this frame now instead of after the look-ahead.\n                VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: presentationTimeStamp)\n            }/' "$E"
   grep -q "x86_64 software encoder" "$E" || { echo "H264Encoder patch did not apply (expo-device-hub changed: update this script)" >&2; exit 1; }
 fi
 
