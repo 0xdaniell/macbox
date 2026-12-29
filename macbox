@@ -4,6 +4,11 @@
 # commands; docs/setup.md walks through a new install.
 set -euo pipefail
 REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# The ARM desktop has a separate registry. Even a broken legacy shell config must not affect it.
+if [[ ${1:-} == desktop ]]; then
+  shift
+  exec python3 "$REPO/src/desktop/main.py" "$@"
+fi
 CONF="${MACBOX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/macbox/macbox.env}"
 # The config file, then the environment over it.
 _env="$(declare -px | grep -E '^declare -x MACBOX_[A-Z0-9_]+=' || true)"
@@ -817,7 +822,11 @@ cmd_help() {
   cat <<EOF
 macbox: a full macOS VM with GPU acceleration, Xcode, iOS Simulators and T3 Code, on Linux + Docker
 
-Setup (docs/setup.md):
+Experimental macOS 27 desktop (docs/desktop.md):
+  macbox desktop              install, restore or resume, and serve the desktop on loopback
+  macbox desktop --help       preflight, browser, MCP and VM commands
+
+Tahoe setup (docs/setup.md):
   macbox init                 config ($CONF), an SSH key and the ssh alias $MACBOX_SSH_HOST
   macbox doctor               check the host
   macbox build [--upstream] [--no-switch]   build the image, Reims vGPU + metal2vulkan + QEMU

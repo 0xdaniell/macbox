@@ -1,8 +1,33 @@
-# macbox
+# MacBox
 
-macbox gives your AI coding agents a Mac on Linux. It runs a full macOS VM in Docker that draws
-with Metal on your own GPU, so Xcode and the real iOS Simulator run on the machine you already
-have, with no Mac and no cloud service. Claude Code, Codex and T3 Code each get their own iPhone
+MacBox gives people and agents a full macOS virtual machine on Linux. Choose a guest before
+installing anything. Apple's [license](https://images.apple.com/legal/sla/docs/macOS27.pdf)
+restricts macOS virtualization to qualifying Apple hardware.
+
+## macOS 27 desktop · experimental
+
+The new [desktop path](docs/desktop.md) targets a complete ARM64 Mac, controlled in a browser
+or through MCP. Start with a read-only host check.
+
+```sh
+./macbox desktop plan
+```
+
+On a suitable, licensed host, `./macbox desktop` installs the tools, asks Reims to restore
+macOS 27.3.1, starts the VM, then prints a private browser link. It uses a separate disk and
+configuration. Linux 7.2+, Python 3.12+, KVM and a compatible Vulkan GPU are prerequisites.
+The pinned x86-64 build translates ARM instructions in software. Expect substantial CPU overhead.
+
+**What works in our tests** — The tools install, ARM Linux boots, and a browser and MCP client
+can control a disposable QEMU guest. The macOS restore, graphics, interaction latency and
+memory requirements still need testing on a supported host. [Measurements and test commands](docs/desktop.md#evidence).
+
+## macOS 26 Tahoe · existing Docker VM
+
+The rest of this guide describes the Intel guest and its simulator workflows. Its measurements
+apply only to Tahoe.
+
+The Intel VM runs in Docker and draws with Metal on the host GPU. Claude Code, Codex and T3 Code each get their own iPhone
 simulator to build an app, run it, tap through it, take screenshots and record video, on their own.
 
 It's fast: an iPhone 17 Pro simulator at full 3x resolution renders a heavy Liquid Glass screen at
@@ -40,7 +65,7 @@ running Nimbus, a weather app, beside its website in Safari.</sub>
 - 16 GB of RAM or more, and about 150 GB free on an SSD
 - Docker (rootless is fine) or Podman
 
-macOS for Intel ends with macOS 26, so macbox runs macOS 26, Xcode 26 and iOS 26 simulators.
+The Docker path runs macOS 26, Xcode 26 and iOS 26 simulators.
 
 ## Get started
 

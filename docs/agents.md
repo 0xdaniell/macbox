@@ -1,5 +1,7 @@
 # Agents
 
+For the macOS 27 desktop, see [browser and agent control](desktop.md#agents). The rest of this page covers Tahoe.
+
 macbox is built so that coding agents (Claude Code, Codex, and agents inside T3 Code) can run and
 check iOS apps on their own, the way a developer would on a Mac: build, open, tap, look, record,
 measure.

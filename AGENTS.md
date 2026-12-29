@@ -1,5 +1,13 @@
 # For an agent setting up macbox
 
+For a macOS 27 desktop or browser and MCP access to that desktop, start with
+`./macbox desktop plan` and [docs/desktop.md](docs/desktop.md). Use `desktop` subcommands
+throughout. They use their own VM, disk, browser port and registry. Keep the Linux kernel
+guard in place because older kernels can corrupt guest memory. Check the license and ask before
+changing the host. A passing Linux test guest says nothing about macOS desktop performance.
+
+## macOS 26 Tahoe with Docker
+
 You're asked to give this Linux host a macOS VM with Xcode, iOS Simulators and T3 Code's Device
 panel. You can do almost all of it yourself, including the steps in macOS's GUI. Work through
 `./macbox next` until every line is ticked; [docs/setup.md](docs/setup.md) explains each step.

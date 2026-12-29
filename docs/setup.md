@@ -1,5 +1,7 @@
 # Setting up macbox
 
+For macOS 27, start with [the experimental desktop guide](desktop.md). The rest of this page covers Tahoe.
+
 From a Linux host to macOS with Xcode, an iOS Simulator pool, T3 Code's Device panel and the
 agent tools. Plan on two to three hours, mostly downloads and builds. Run `./macbox next` at any
 point: it shows which steps are done and prints the next one.

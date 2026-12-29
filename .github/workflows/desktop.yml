@@ -1,0 +1,34 @@
+name: Desktop
+on:
+  pull_request:
+    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
+  push:
+    branches: [main]
+    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Check launcher
+        run: |
+          bash -n macbox
+          python3 -m unittest discover -s tests
+      - name: Install desktop tools and browser test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libfdt1 libslirp0 libspice-server1
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/test" playwright-core@1.58.2
+          MACBOX_DESKTOP_HOME="$RUNNER_TEMP/desktop" ./macbox desktop install
+      - name: Control a disposable QEMU guest over MCP and Chromium
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/test/node_modules"
+          export CHROME="$(command -v google-chrome)"
+          python3 tests/desktop-smoke.py "$RUNNER_TEMP"/desktop/reims-vgpu-*

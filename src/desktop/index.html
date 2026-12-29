@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MacBox · Desktop</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#fafafa;font:14px system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+header,nav,button{display:flex;align-items:center;gap:8px}header{padding:9px 16px;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid #33363b;background:#1b1c20}
+strong{font-size:16px;letter-spacing:-.5px}nav{flex-wrap:wrap;gap:5px}output{color:#babcc7;font-size:13px;margin-inline-start:12px}output[data-live]{color:#8edead}
+button{color:inherit;background:#2c2d33;border:1px solid #414249;border-radius:7px;padding:7px 10px;cursor:pointer}
+button:enabled:hover,button[aria-pressed=true]{background:#414656}button:disabled{opacity:.55;cursor:auto}
+main{flex:1;min-height:0;display:grid;place-items:center}#screen{grid-area:1/1;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden}
+p{grid-area:1/1;color:#b8bac2;padding:20px;max-width:36em;text-align:center;pointer-events:none}
+body:fullscreen header{display:none}
+</style>
+<header><div><strong>MacBox</strong><output id="state" aria-live="polite">Connecting</output></div>
+<nav aria-label="Desktop controls">
+<button id="command" aria-pressed="false" title="Hold Command for the next key" disabled>⌘ Command</button>
+<button id="spotlight" disabled>Spotlight</button>
+<button id="watch" aria-pressed="false" disabled>View only</button>
+<button id="full">Full screen</button>
+</nav></header>
+<main><div id="screen"></div><p id="hint">Waiting for the display…</p></main>
+<script type="module" src="/desktop.js"></script>
+</html>
