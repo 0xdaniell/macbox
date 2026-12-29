@@ -165,6 +165,9 @@ boot into video mode. The ordinary `web` command remains available for recovery.
 Use the [source build](../src/bench/desktop/reims-source.md) to reproduce the pinned
 combination. To evaluate a published nightly, start with the [release listing](https://github.com/steelbrain/reims-vgpu/releases)
 and compare its Linux x86-64 artifact and digest with the metadata printed below.
+If the GitHub API quota runs out, the checker reads the official release feed,
+matches the exact archive in that tag's `SHA256SUMS` and requests one byte to
+verify its size. A missing or ambiguous checksum stops the check.
 The second command takes the selected tag and SHA-256 without the `sha256:` prefix.
 Use a new private staging directory. Staging never changes the active installation.
 

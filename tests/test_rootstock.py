@@ -1,4 +1,5 @@
 """Release validation, isolation and accounting without a real guest."""
+from io import BytesIO
 import os
 from pathlib import Path
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src/desktop"), str(ROOT / "src/bench/desktop")]
@@ -108,6 +110,48 @@ class Integration(unittest.TestCase):
         for change in (dict(digest=None), dict(state="new"), dict(browser_download_url="file:///tmp/x")):
             with self.assertRaises(ValueError):
                 nightly.candidate([dict(release, assets=[asset | change])])
+
+
+class NightlyFeed(unittest.TestCase):
+    tag = "nightly-2026-12-29.18e7a27"
+    name = "reims-vgpu-2026-12-29.18e7a27-linux-x86_64"
+    url = f"{nightly.RELEASES}/download/{tag}/{name}.tar.gz"
+    checksum = f"{'a'*64}  {name}.tar.gz\n"
+
+    def replies(self, sums=checksum, span="bytes 0-0/123"):
+        feed = f"""<feed xmlns="http://www.w3.org/2005/Atom">
+            <entry><link href="https://example.org/tag/{self.tag}"/></entry>
+            <entry><link href="{nightly.RELEASES}/tag/2026-12-28.5b25cbd"/></entry>
+            <entry><link href="{nightly.RELEASES}/tag/{self.tag}"/></entry>
+        </feed>"""
+        probe = BytesIO(b"x")
+        probe.status = 206
+        probe.headers = {"Content-Range": span}
+        return [BytesIO(feed.encode()), BytesIO(sums.encode()), probe]
+
+    def test_exhausted_quota_checks_exact_asset_without_downloading_archive(self):
+        error = HTTPError("https://api.github.com", 403, "quota", {"X-RateLimit-Remaining": "0"}, None)
+        with patch.object(nightly, "urlopen", side_effect=[error, *self.replies()]) as fetch:
+            self.assertEqual(nightly.inspect(), dict(tag=self.tag, name=self.name, url=self.url,
+                                                     size=123, sha256="a"*64))
+        self.assertEqual(fetch.call_args_list[2].args[0], f"{nightly.RELEASES}/download/{self.tag}/SHA256SUMS")
+        request = fetch.call_args.args[0]
+        self.assertEqual(request.full_url, self.url)
+        self.assertEqual(request.get_header("Range"), "bytes=0-0")
+
+    def test_other_http_errors_do_not_trigger_fallback(self):
+        error = HTTPError("https://api.github.com", 403, "forbidden", {}, None)
+        with patch.object(nightly, "urlopen", side_effect=error) as fetch, self.assertRaises(HTTPError):
+            nightly.inspect()
+        fetch.assert_called_once()
+
+    def test_reject_unlisted_tag_ambiguous_digest_and_invalid_length(self):
+        with patch.object(nightly, "urlopen", side_effect=self.replies()), self.assertRaises(ValueError):
+            nightly.published("nightly-2026-12-30.1234567")
+        for replies in (self.replies(self.checksum * 2), self.replies(self.checksum.replace("x86_64", "arm64")),
+                        self.replies(self.checksum.replace("aaa", "xyz")), self.replies(span="bytes 0-0/*")):
+            with patch.object(nightly, "urlopen", side_effect=replies), self.assertRaises(ValueError):
+                nightly.published(self.tag)
 
 
 if __name__ == "__main__":

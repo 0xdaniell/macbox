@@ -8,21 +8,29 @@ import re
 import sys
 import tarfile
 import tempfile
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "desktop"))
 import install
 
 REPO = "steelbrain/reims-vgpu"
+RELEASES = f"https://github.com/{REPO}/releases"
+NIGHTLY = re.compile(r"nightly-\d{4}-\d{2}-\d{2}\.[a-f0-9]{7,40}")
+
+
+def archive(tag):
+    name = f"reims-vgpu-{tag.removeprefix('nightly-')}-linux-x86_64"
+    return name, f"{RELEASES}/download/{tag}/{name}.tar.gz"
 
 
 def candidate(releases):
     for item in releases:
         tag = item["tag_name"]
-        if item["draft"] or not re.fullmatch(r"nightly-\d{4}-\d{2}-\d{2}\.[a-f0-9]{7,40}", tag):
+        if item["draft"] or not NIGHTLY.fullmatch(tag):
             continue
-        name = f"reims-vgpu-{tag.removeprefix('nightly-')}-linux-x86_64"
-        url = f"https://github.com/{REPO}/releases/download/{tag}/{name}.tar.gz"
+        name, url = archive(tag)
         for asset in item["assets"]:
             if asset["browser_download_url"] == url and asset["state"] == "uploaded":
                 digest = asset.get("digest") or ""
@@ -31,6 +39,42 @@ def candidate(releases):
                 return dict(tag=tag, name=name, url=url, size=asset["size"], sha256=digest[7:])
         raise ValueError(f"{tag} has no complete Linux x86-64 asset yet")
     raise ValueError("No published nightly found")
+
+
+def published(requested):
+    with urlopen(f"{RELEASES}.atom", timeout=30) as response:
+        feed = ElementTree.parse(response)
+    prefix = f"{RELEASES}/tag/"
+    for link in feed.iterfind("atom:entry/atom:link", {"atom": "http://www.w3.org/2005/Atom"}):
+        href = link.get("href", "")
+        tag = href.removeprefix(prefix)
+        if href.startswith(prefix) and NIGHTLY.fullmatch(tag) and requested in (None, tag):
+            break
+    else:
+        raise ValueError("No matching nightly in the release feed")
+    name, url = archive(tag)
+    with urlopen(f"{RELEASES}/download/{tag}/SHA256SUMS", timeout=30) as response:
+        rows = [line.split() for line in response.read().decode().splitlines()]
+    digests = [row[0] for row in rows if row[1:] == [name + ".tar.gz"]]
+    if len(digests) != 1 or not re.fullmatch("[0-9a-f]{64}", digests[0]):
+        raise ValueError("Expected one SHA-256 for " + name)
+    with urlopen(Request(url, headers={"Range": "bytes=0-0"}), timeout=30) as response:
+        size = re.fullmatch(r"bytes 0-0/([1-9]\d*)", response.headers.get("Content-Range", ""))
+        if response.status != 206 or not size or len(response.read(1)) != 1:
+            raise ValueError("Cannot verify archive length for " + name)
+    return dict(tag=tag, name=name, url=url, size=int(size[1]), sha256=digests[0])
+
+
+def inspect(requested=None):
+    try:
+        with urlopen(f"https://api.github.com/repos/{REPO}/releases?per_page=30", timeout=30) as response:
+            releases = json.load(response)
+    except HTTPError as error:
+        if error.code not in (403, 429) or error.headers.get("X-RateLimit-Remaining") != "0":
+            raise
+        print("GitHub API quota exhausted. Checking the release feed and SHA256SUMS.", file=sys.stderr)
+        return published(requested)
+    return candidate(r for r in releases if requested in (None, r["tag_name"]))
 
 
 def stage(info, directory, digest):
@@ -70,11 +114,9 @@ if __name__ == "__main__":
         parser.error("--stage and --sha256 must be used together")
     try:
         os.umask(0o077)
-        with urlopen(f"https://api.github.com/repos/{REPO}/releases?per_page=30", timeout=30) as response:
-            releases = json.load(response)
-        info = candidate(r for r in releases if args.tag in (None, r["tag_name"]))
+        info = inspect(args.tag)
         print(json.dumps(info), flush=True)
         if args.stage:
             print(stage(info, args.stage, args.sha256))
-    except (ValueError, OSError, tarfile.TarError) as error:
+    except (ValueError, OSError, tarfile.TarError, ElementTree.ParseError) as error:
         sys.exit(str(error))
