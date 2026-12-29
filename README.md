@@ -22,6 +22,8 @@ For faster ARM translation, follow the [Rootstock build and verification steps](
 The default browser uses noVNC. For hardware video encoding try
 [`./macbox desktop video`](docs/desktop.md#optional-hardware-video) with Sway and Selkies.
 For an agent alone, use `desktop start` and `desktop mcp` to avoid running a browser server.
+For unattended startup and a private address that survives reboots, see the
+[recovery guide](docs/recovery.md) and [measured viewer costs](docs/measurements/portal-2026-12-29.md).
 
 **What works in our tests** — ARM Linux builds and runs applications, Chromium and MCP
 control disposable QEMU guests and Reims returns verified frames on an Intel GPU.

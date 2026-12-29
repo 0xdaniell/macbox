@@ -33,7 +33,7 @@ class Recovery(unittest.TestCase):
         self.vm = None
         self.display = stack.enter_context(socket.socket(socket.AF_UNIX))
         self.kernel = stack.enter_context(patch.object(main, "kernel_info", return_value=dict(
-            kernel_base="7.3.9", kernel="7.3.0-1010-oem")))
+            kernel_base="7.3.9", kernel="7.3.0-1010-oem", kernel_advice=None)))
         self.budget = stack.enter_context(patch.object(recovery, "storage_budget", return_value=50 << 30))
         self.ram = stack.enter_context(patch.object(main, "free_memory", return_value=22))
         self.report = stack.enter_context(patch.object(recovery, "verify", return_value=dict(
@@ -83,6 +83,20 @@ class Recovery(unittest.TestCase):
             self.kernel.return_value["kernel_base"] = base
             self.hold("kernel")
             self.assertEqual(self.calls, [])
+
+    def test_managed_plan_and_interactive_starts_respect_holds(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        with patch.dict(os.environ, MACBOX_DESKTOP_HOME=str(self.home), MACBOX_REIMS_DIR=""), \
+                patch.object(main, "lookup", return_value=None), patch.object(main.install, "install") as install:
+            self.kernel.return_value["kernel_base"] = "7.3.7"
+            with patch.object(sys, "argv", ["macbox", "plan"]), self.assertRaises(recovery.Hold):
+                main.main()
+            self.kernel.return_value["kernel_base"] = "7.3.9"
+            for command in ("up", "start", "video"):
+                with self.subTest(command=command), patch.object(sys, "argv", ["macbox", command]), \
+                        patch("video.check"), self.assertRaisesRegex(ValueError, "macbox-recovery.service"):
+                    main.main()
+            install.assert_not_called()
 
     def test_only_release_the_owned_process(self):
         self.vm = dict(name=main.VM, state="running", dir=str(self.root), pid=os.getpid())

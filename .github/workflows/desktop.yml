@@ -22,6 +22,7 @@ jobs:
           bash -n macbox
           for script in src/bench/desktop/*.cjs; do node --check "$script"; done
           bash -n src/desktop/systemd/desktop
+          bash -n src/desktop/systemd/notify
           for recipe in src/bench/desktop/*.sh; do bash -n "$recipe"; done
           python3 -m compileall -q src/bench/desktop src/bench/apple
       - name: Install desktop tools and browser test dependencies

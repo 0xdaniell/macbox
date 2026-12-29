@@ -224,7 +224,8 @@ An agent without MCP can also use the CLI.
 ## Evidence
 
 On 2026-12-29 the test host ran Linux 7.0.0-48 on a Core Ultra 7 265 with an Intel iGPU.
-The Reims kernel guard stopped macOS before download. No guest image from the Intel VM was used.
+The kernel guard stopped macOS before restore. A later [offline inspection](measurements/migration-2026-12-29.md#restore-preflight)
+verified a separately cached installer. No guest image from the Intel VM was used.
 
 - Two fresh tools-only installs took 19.84 s with debug information and 23.24 s with it
   stripped. Apparent installed size fell from 1,221,516,792 to 730,432,552 bytes. Peak

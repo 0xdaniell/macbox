@@ -95,7 +95,10 @@ It refuses malformed data, data from before this boot and samples over
 must be on that filesystem. Space and RAM holds retry every five minutes.
 Kernel, authorization, failed verification and incomplete restore holds
 require investigation. Check `$H/stage` and the journal, since a held unit
-can be active with no guest.
+can be active with no guest. With `recovery.toml` present, interactive starts
+and MCP only attach to a running guest. After correcting a hold, confirm the
+guest is stopped and no restore is underway before restarting the recovery
+service. The service stops its own guest on a restart.
 
 ## Private browser route
 

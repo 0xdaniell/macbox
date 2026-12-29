@@ -269,7 +269,10 @@ def main():
                               translated_by=cpu, reims=str(release),
                               translator_reserve_gib=translator_memory(cpu),
                               notice=NOTICE), indent=2))
-        check_kernel()
+        if managed:
+            recovery.kernel_ready()
+        else:
+            check_kernel()
         return
     if cmd == "verify":
         from verify import verify
@@ -321,6 +324,12 @@ def main():
                 else:
                     recovery.stop_owned(ctl, home)
                 return
+            if cmd != "install" and (home / "recovery.toml").exists():
+                # An interactive start must not bypass a hold, recreate a
+                # partial restore or fetch a different installer.
+                vm = lookup(ctl)
+                if not vm or vm["state"] != "running":
+                    raise ValueError("Managed desktop is offline. Check macbox-recovery.service and the stage file.")
             install.install(home, external)
             ctl("--version")
             cpu = engine(release)
