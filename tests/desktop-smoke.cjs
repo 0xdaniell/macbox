@@ -1,19 +1,39 @@
 const {chromium} = require('playwright-core');
 const fs = require('fs');
 const assert = require('node:assert/strict');
+const arm = process.env.SMOKE_ARM === '1';
+
+// The guest draws its serial output in 16 x 32 cells, least significant bit on top.
+async function checkArmDisplay(page, expected) {
+    await page.waitForFunction(text => {
+        const ctx = document.querySelector('canvas').getContext('2d');
+        const pixels = ctx.getImageData(0, 0, 640, 32).data;
+        for (let col = 0; col < text.length; col++) {
+            let code = 0;
+            for (let bit = 0; bit < 7; bit++) {
+                const red = pixels[4 * ((6 + 4 * bit) * 640 + col * 16 + 6)];
+                if (red > 128) code |= 1 << bit;
+            }
+            if (code !== text.charCodeAt(col)) return false;
+        }
+        return true;
+    }, expected, {timeout: 3000});
+    console.log('Decoded ARM guest display:', expected);
+}
 
 // Sample the glyph area, excluding the blinking cursor at the bottom of a VGA cell.
 // Start on the browser event to exclude Playwright's command dispatch.
 async function measureEcho(page) {
     const samples = [];
-    for (let column = 50; column < 74; column++) {
-        await page.evaluate(col => {
+    const startColumn = arm ? 15 : 50;
+    for (let column = startColumn; column < startColumn + 24; column++) {
+        await page.evaluate(([col, arm]) => {
             const canvas = document.querySelector('canvas');
             const context = canvas.getContext('2d');
-            const width = canvas.width / 80;
-            const lit = () => context.getImageData(col * width, 1, width, 11).data
+            const width = canvas.width / (arm ? 40 : 80);
+            const lit = () => context.getImageData(col * width, arm ? 4 : 1, width, arm ? 28 : 11).data
                 .some((byte, i) => i % 4 === 0 && byte > 100);
-            if (lit()) throw new Error('Expected a blank VGA cell before typing');
+            if (lit()) throw new Error('Expected a blank cell before typing');
             window.echoMs = null;
             document.addEventListener('keydown', () => {
                 const start = performance.now();
@@ -23,7 +43,7 @@ async function measureEcho(page) {
                 }
                 requestAnimationFrame(frame);
             }, {once: true, capture: true});
-        }, column);
+        }, [column, arm]);
         await page.keyboard.press('w');
         const ms = await page.waitForFunction(() => window.echoMs, null, {timeout: 2000}).catch(async e => {
             console.error('Missing echo in column', column, 'guest received', fs.readFileSync('keys', 'utf8'),
@@ -33,7 +53,7 @@ async function measureEcho(page) {
         samples.push(Math.round(await ms.jsonValue()));
     }
     assert.equal(fs.readFileSync('keys', 'utf8'), '>agentbrowserok' + 'w'.repeat(samples.length));
-    console.log('VGA keydown to browser canvas (ms)', JSON.stringify(samples));
+    console.log(arm ? 'ARM RAMFB' : 'VGA', 'keydown to browser canvas (ms)', JSON.stringify(samples));
 }
 
 (async () => {
@@ -86,6 +106,7 @@ async function measureEcho(page) {
         await page.keyboard.type('ok');
         await page.waitForTimeout(250);
         assert.equal(fs.readFileSync('keys', 'utf8'), '>agentbrowserok');
+        if (arm) await checkArmDisplay(page, '>agentbrowserok');
         await page.locator('#full').click();
         await page.waitForFunction(() => document.fullscreenElement);
         await page.evaluate(() => document.exitFullscreen());

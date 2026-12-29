@@ -1,5 +1,6 @@
 """Optional Sway + Selkies display for a single MacBox VM on Linux."""
 
+import fcntl
 import os
 import re
 import secrets
@@ -12,7 +13,7 @@ import sys
 import tempfile
 import time
 import tomllib
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,31 +33,17 @@ def check(home, port):
 
 
 def environment(runtime):
-    # Never offer a viewer the user's own display, clipboard, session bus or audio.
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k
-        not in (
-            "SWAYSOCK",
-            "DISPLAY",
-            "WAYLAND_DISPLAY",
-            "WAYLAND_SOCKET",
-            "DBUS_SESSION_BUS_ADDRESS",
-            "XAUTHORITY",
-            "PULSE_SERVER",
-            "PIPEWIRE_REMOTE",
-            "CUSTOM_USER",
-            "PASSWORD",
-            "PASSWD",
-            "VIEWONLY_PASSWORD",
-            "SUBFOLDER",
-            "FILE_MANAGER_PATH",
-            "PA_REPO_FOLDER",
-            "WATERMARK_PNG",
-        )
-        and not k.startswith(("WLR_", "SELKIES_", "PIXELFLUX_"))
-    }
+    # Only pass runtime and driver configuration. An agent may have credentials,
+    # display sockets or Selkies fallback options in its own environment.
+    keep = (
+        "PATH", "LD_LIBRARY_PATH", "LANG", "TZ", "TMPDIR", "XDG_DATA_DIRS",
+        "MACBOX_RENDER_NODE", "LIBVA_DRIVER_NAME", "LIBVA_DRIVERS_PATH", "LIBGL_DRIVERS_PATH",
+        "MESA_LOADER_DRIVER_OVERRIDE", "DRI_PRIME", "GBM_BACKEND", "VK_DRIVER_FILES",
+        "VK_ICD_FILENAMES", "__EGL_VENDOR_LIBRARY_FILENAMES",
+        # The standalone desktop benchmark also starts its browser under this environment.
+        "NODE_PATH", "CHROME", "VOXL_LIB_DIR",
+    )
+    env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("LC_")}
     env.update(
         HOME=str(runtime),
         XDG_RUNTIME_DIR=str(runtime),
@@ -65,6 +52,44 @@ def environment(runtime):
         XDG_DATA_HOME=str(runtime / "data"),
     )
     return env
+
+
+def exec_child(parent, command):
+    # Run in a fresh interpreter, avoiding unsafe Python preexec_fn hooks. Cover
+    # both parent death during startup and a hard kill after the listener opens.
+    import ctypes
+
+    if ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL, 0, 0, 0):  # PR_SET_PDEATHSIG
+        raise OSError(ctypes.get_errno(), "Could not bind video child lifetime")
+    if os.getppid() == parent:
+        os.execvp(command[0], command)
+
+
+@contextmanager
+def owned(command, env):
+    args = [sys.executable, "-I", __file__, "--child", str(os.getpid()), *command]
+    with subprocess.Popen(args, env=env, stdout=sys.stderr, stdin=subprocess.DEVNULL) as child:
+        try:
+            yield child
+        finally:
+            child.terminate()
+            try:
+                child.wait(5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+
+
+@contextmanager
+def watch(*pids):
+    with ExitStack() as stack:
+        poll = select.poll()
+        fds = []
+        for pid in pids:
+            fd = os.pidfd_open(pid)
+            stack.callback(os.close, fd)
+            poll.register(fd, select.POLLIN)
+            fds.append(fd)
+        yield poll, fds
 
 
 def resolution(vm):
@@ -82,7 +107,19 @@ def resolution(vm):
     return size
 
 
-def supervise(home, size):
+def interrupted_boot(home, pidfile, display):
+    # The launcher can disappear during reims-ctl start, before passing us
+    # the final PID. Never keep the compositor for a stale/reused qemu.pid.
+    try:
+        pid = int(pidfile.read_text())
+        if display_for(home, {"state": "running", "pid": pid}) == display:
+            return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def supervise(home, size, pidfile):
     # Own this compositor until the VM exits. Closing the browser or the streaming
     # server must never take a running VM's Wayland connection away.
     with tempfile.TemporaryDirectory(prefix="video-", dir=home) as directory:
@@ -97,37 +134,27 @@ def supervise(home, size):
             WLR_LIBINPUT_NO_DEVICES="1",
             WLR_RENDER_DRM_DEVICE=NODE,
         )
-        with subprocess.Popen(
-            ["sway", "-c", config], env=env, stdout=sys.stderr, stdin=subprocess.DEVNULL
-        ) as wayland:
-            try:
-                deadline = time.monotonic() + 10
-                while time.monotonic() < deadline and wayland.poll() is None:
-                    sockets = [s for s in runtime.glob("wayland-*") if s.is_socket()]
-                    if sockets:
-                        print(sockets[0], flush=True)
-                        break
-                    time.sleep(0.04)
-                else:
-                    raise ValueError("Private compositor failed to start")
-                pid = sys.stdin.readline().strip()
-                if pid:
-                    watched = [os.pidfd_open(int(pid)), os.pidfd_open(wayland.pid)]
-                    select.select(watched, [], [])
-                    for fd in watched:
-                        os.close(fd)
-            finally:
-                wayland.terminate()
-                try:
-                    wayland.wait(4)
-                except subprocess.TimeoutExpired:
-                    wayland.kill()
+        with owned(["sway", "-c", config], env) as wayland:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and wayland.poll() is None:
+                display = next((s for s in runtime.glob("wayland-*") if s.is_socket()), None)
+                if display:
+                    print(display, flush=True)
+                    break
+                time.sleep(0.04)
+            else:
+                raise ValueError("Private compositor failed to start")
+            pid = sys.stdin.readline().strip() or interrupted_boot(home, pidfile, display)
+            if pid:
+                with watch(int(pid), wayland.pid) as (poll, _):
+                    poll.poll()
 
 
 def launch(home, vm, boot, lookup):
     with (home / "video.log").open("w") as log:
         helper = subprocess.Popen(
-            [sys.executable, __file__, home, resolution(vm)],
+            [sys.executable, "-I", __file__, home, resolution(vm), Path(vm["dir"]) / "qemu.pid"],
+            env=environment(home),
             start_new_session=True,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -135,7 +162,9 @@ def launch(home, vm, boot, lookup):
             text=True,
         )
     try:
-        if not select.select([helper.stdout], [], [], 15)[0]:
+        poll = select.poll()
+        poll.register(helper.stdout, select.POLLIN)
+        if not poll.poll(15000):
             raise ValueError("Timed out waiting for video. See video.log.")
         display = helper.stdout.readline().strip()
         if not display or not Path(display).is_socket():
@@ -183,6 +212,7 @@ def stream(display, size, port, password, view_password=""):
     origin = f"http://127.0.0.1:{port}"
     env = dict(
         environment(display.parent),
+        TMPDIR=str(display.parent),
         PIXELFLUX_HOST_CAPTURE="zwlr",
         SELKIES_BASIC_AUTH_PASSWORD=password,
         SELKIES_BASIC_AUTH_VIEWONLY_PASSWORD=view_password,
@@ -200,8 +230,10 @@ def stream(display, size, port, password, view_password=""):
         "--file-transfers=none",
         "--wayland=true",
         f"--wayland-host-display={display.name}",
+        f"--render-dri={NODE}",
         f"--encode-dri={NODE}",
-        "--framerate=60",
+        "--framerate=60,8-60",
+        "--second-screen=false",
         "--video-bitrate=8000,500-100000",
         "--scaling-dpi=96",
         "--manual-resolution=true",
@@ -215,7 +247,36 @@ def stream(display, size, port, password, view_password=""):
         "--printing-enabled=false|locked",
         "--ui-title=MacBox",
     ]
+    # In a private virtualenv the packaged UI is already a directory. Selkies
+    # otherwise copies all its assets into a new temporary tree on every start.
+    # Leave packed installs or ambiguous layouts to Selkies' own loader.
+    if executable := shutil.which("selkies"):
+        prefix = Path(executable).resolve().parent.parent
+        if (prefix / "pyvenv.cfg").is_file():
+            pages = list((prefix / "lib").glob("python*/site-packages/selkies/selkies_web/index.html"))
+            if len(pages) == 1 and pages[0].is_file():
+                args.append(f"--web-root={pages[0].parent}")
     return args, env
+
+
+def owns_listener(pid, port):
+    # The first boot can take minutes after check() released the port. An
+    # unrelated 401 response must never direct the user to a different service.
+    # /proc/PID/net/tcp covers the whole namespace, so match the server's fd too.
+    process = Path(f"/proc/{pid}")
+    endpoint = f"0100007F:{port:04X}"  # 127.0.0.1 on x86-64 and ARM64 Linux
+    with (process / "net/tcp").open() as tcp:
+        for row in tcp:
+            fields = row.split()
+            if fields[1] == endpoint and fields[3] == "0A":  # LISTEN
+                listener = f"socket:[{fields[9]}]"
+                for fd in (process / "fd").iterdir():
+                    try:
+                        if os.readlink(fd) == listener:
+                            return True
+                    except FileNotFoundError:
+                        pass  # A transient connection closed.
+    return False
 
 
 def serve(home, vm, port):
@@ -228,41 +289,62 @@ def serve(home, vm, port):
     # A viewer can disconnect without stopping the VM. In the other direction,
     # close access immediately when the VM exits, even if a viewer is still here.
     with ExitStack() as stack:
-        guest = os.pidfd_open(int(vm["pid"]))
-        stack.callback(os.close, guest)
-        server = stack.enter_context(subprocess.Popen(args, env=env, stdout=sys.stderr))
+        # Selkies owns input sockets in the shared runtime. A second server on
+        # another port could replace those sockets and duplicate the encoder.
+        lock = stack.enter_context((display.parent / "server.lock").open("a"))
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("A video server is already sharing this display") from None
+        # Selkies can keep serving a blank screen after its external compositor
+        # is gone. Watch the actual private socket without requesting any frames.
+        wayland = stack.enter_context(socket.socket(socket.AF_UNIX))
+        wayland.settimeout(1)
+        wayland.connect(str(display))
+        server = stack.enter_context(owned(args, env))
+        poll, (guest, listener) = stack.enter_context(watch(int(vm["pid"]), server.pid))
+        poll.register(wayland, select.POLLHUP | select.POLLERR)
         previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         stack.callback(signal.signal, signal.SIGTERM, previous)
-        try:
-            deadline = time.monotonic() + 15
-            while server.poll() is None and time.monotonic() < deadline:
-                probe = HTTPConnection("127.0.0.1", port, timeout=0.5)
-                try:
-                    probe.request("GET", "/")
-                    if probe.getresponse().status != 401:
-                        raise ValueError("Video login was not enforced")
-                    break
-                except (OSError, HTTPException):
-                    time.sleep(0.08)
-                finally:
-                    probe.close()
-            else:
+
+        def exited(timeout):
+            ready = dict(poll.poll(timeout))
+            if guest not in ready and wayland.fileno() in ready:
+                raise ValueError("Private compositor disconnected. Use 'desktop web' for recovery.")
+            return ready
+
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if ready := exited(0):
+                if guest in ready:
+                    return
                 raise ValueError("The video server did not start")
-            listener = os.pidfd_open(server.pid)
-            stack.callback(os.close, listener)
-            print(f"Open http://127.0.0.1:{port} as macbox with one temporary password", flush=True)
-            print("Control", password, flush=True)
-            print("View only", view_password, flush=True)
-            ready, _, _ = select.select([guest, listener], [], [])
-            if listener in ready and server.wait():
-                raise ValueError("The video server exited unexpectedly")
-        finally:
-            server.terminate()
+            probe = HTTPConnection("127.0.0.1", port, timeout=0.5)
             try:
-                server.wait(5)
-            except subprocess.TimeoutExpired:
-                server.kill()
+                probe.request("GET", "/")
+                if probe.getresponse().status != 401:
+                    raise ValueError("Video login was not enforced")
+                break
+            except (OSError, HTTPException):
+                poll.poll(80)
+            finally:
+                probe.close()
+        else:
+            raise ValueError("The video server did not start")
+        if not owns_listener(server.pid, port):
+            raise ValueError("Another process took the video port during startup")
+        if exited(0):
+            raise ValueError("The video session ended during startup")
+        print(f"Open http://127.0.0.1:{port} as macbox with one temporary password", flush=True)
+        print("Control", password, flush=True)
+        print("View only", view_password, flush=True)
+        ready = exited(None)
+        if guest not in ready and listener in ready and server.wait():
+            raise ValueError("The video server exited unexpectedly")
 
 
 if __name__ == "__main__":
-    supervise(Path(sys.argv[1]), sys.argv[2])
+    if sys.argv[1] == "--child":
+        exec_child(int(sys.argv[2]), sys.argv[3:])
+    else:
+        supervise(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]))

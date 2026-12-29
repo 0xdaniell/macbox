@@ -4,7 +4,9 @@
 [upstream experiment](https://github.com/steelbrain/experiment-macOS-arm64-on-linux-x86)
 reached Finder and ran a Metal app on macOS 27.2.1 with a Radeon 780M. It reported dropped
 frames. We have verified the Linux tools, CPU translation and browser and agent transports.
-We have **not** verified our macOS 27.3.1 restore, graphics or desktop speed.
+We have **not** verified our macOS 27.3.1 restore, guest graphics or desktop speed.
+See the [December 29 migration results](measurements/migration-2026-12-29.md)
+for the source build, Intel GPU tests and measured limitations.
 
 ## Start here
 
@@ -34,7 +36,10 @@ doesn't download anything, and exits unsuccessfully for an incompatible kernel. 
   and a 64 GiB sparse disk that grows with use. Check physical storage too on thin pools.
   Saving VM state and checkpoints needs additional space. The 64 GiB default targets a
   desktop. Budget 80–100 GiB of physical headroom for a first desktop as a planning
-  estimate and more for a full disk or checkpoints. The plan reports filesystem free space,
+  estimate and more for a full disk or checkpoints. The plan reports separate installer
+  and VM filesystem space, a cached size check and a restore estimate. Before first use
+  you can symlink `$MACBOX_DESKTOP_HOME/data/installers` to a private archive directory.
+  A matching size alone does not validate the download. Check filesystem free space,
   which can exceed what the physical pool has available. For larger tools set
   `export MACBOX_DESKTOP_DISK_GIB=192`
   **before the first restore**. Reims cannot grow an existing ARM guest disk.
@@ -60,6 +65,7 @@ The Intel VM and its `macbox.env` stay untouched.
 | Command after `./macbox desktop` | Purpose |
 | --- | --- |
 | `install` | Install only the host tools. No guest download. |
+| `verify` | Test the complete Rootstock distribution on x86-64. JSON separates integration from host readiness. |
 | `doctor` | Check the installed tools, kernel, drivers and permissions. |
 | `start` | Restore, start or resume without a web server. |
 | `web` | Attach the browser to the running VM. Ctrl-C closes the server and invalidates its link. |
@@ -125,11 +131,15 @@ boot into video mode. The ordinary `web` command remains available for recovery.
   path unproven. An application compatibility layer cannot test the installed OS, boot
   chain, Finder, WindowServer or the guest driver together.
 - The [installer](../src/desktop/install.py) verifies SHA-256 before unpacking and publishes
-  the complete tool set by rename. When GNU strip is available, it removes debug information
-  from the private QEMU executables. No daemon runs between sessions.
+  the complete tool set by rename. When supported, it removes debug information from
+  the private QEMU and Reims programs and makes zero-filled firmware areas sparse.
+  With an external distribution it only fetches missing browser dependencies.
+  No daemon runs between sessions.
 - New guests get at most six vCPUs, 8 GiB and 1600×900. With fewer than 16 GiB available
   or at most six logical CPUs, the defaults drop to at most four vCPUs, 6 GiB and 1280×800.
   These starting values still need validation. Audio and guest SSH forwarding are off.
+  On first creation MacBox budgets 4 GiB beyond guest RAM for Rootstock, 1 GiB for
+  TCG or zero for ARM KVM, plus 1 GiB for the host. These are planning allowances.
 - QEMU serves one VNC viewer over a private Unix socket. The [bridge](../src/desktop/browser.py)
   binds only to 127.0.0.1, checks Host and Origin, and authenticates the WebSocket with
   a random secret per server run. The browser removes the fragment from the address bar.
@@ -143,6 +153,31 @@ boot into video mode. The ordinary `web` command remains available for recovery.
   a [refresh can request a full image readback](https://github.com/steelbrain/qemu-reims-vgpu/blob/e6526f92eeb8cac9c63cb0b63fe97f28c14f71cd/hw/display/reims-graphics-pci.c#L2624-L2661).
   [Tahoe measured only 2–3 FPS over QEMU VNC](performance.md#tried-no-gain).
   Keep the video path available until both have been measured on the new guest.
+
+### Source and nightly validation on x86-64
+
+Use the [source build](../src/bench/desktop/reims-source.md) to reproduce the pinned
+combination. To evaluate a published nightly, start with the [release listing](https://github.com/steelbrain/reims-vgpu/releases)
+and compare its Linux x86-64 artifact and digest with the metadata printed below.
+The second command takes the selected tag and SHA-256 without the `sha256:` prefix.
+Use a new private staging directory. Staging never changes the active installation.
+
+```sh
+python3 src/bench/desktop/nightly.py
+python3 src/bench/desktop/nightly.py --tag "$tag" --sha256 "$digest" --stage "$stage"
+export MACBOX_REIMS_DIR="$stage/$name"  # name from the first command
+./macbox desktop install
+./macbox desktop verify
+```
+
+Require both `rootstock_integrated` and `doctor_passed` before relying on this path.
+The pinned weekly can run TCG even though it fails a Rootstock-specific check. Verification
+tests the QEMU chosen by Reims, guest drivers, machine and GPU devices, accelerator,
+monitor ABI, target macOS version and persistent translation store support. An upgrade
+can still change which engine a running guest actually uses. Recheck `desktop show`
+and `desktop stats 10`. An ambiguous accelerator list yields null in the sample.
+The `translated-code` cache is sparse. Stats count allocated blocks, excluding snapshots.
+Shut down cleanly before switching distributions. Never change an active or suspended VM.
 
 ## Agents
 
@@ -312,5 +347,7 @@ latency under load against a real Mac at the same resolution.
 Compare `desktop stats 60` with the viewer closed, open and actively scrolling. This command
 reads QEMU's process CPU in cores, PSS, swap, host storage I/O, main disk allocated bytes and
 DRM render time in milliseconds where available. A null GPU reading means no usable counter.
+Run the [Xcode, document and Metal workloads](../src/bench/apple/README.md) with
+the same checkout in the VM and on physical Apple hardware. Record failed cycles too.
 Include browser, bridge and GPU helper costs separately. Recheck on a constrained host before
 making performance or minimum hardware claims.

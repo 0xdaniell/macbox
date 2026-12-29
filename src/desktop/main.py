@@ -13,12 +13,15 @@ import tarfile
 import install
 
 MACOS = "27.3.1"
+# Pinned alongside Reims crates/reims-restore/src/releases.rs.
+IPSW = f"UniversalMac_{MACOS}_26C91_Restore.ipsw"
+IPSW_BYTES = 25_731_481_818
 VM = "macbox27"
 NOTICE = ("Apple restricts macOS virtualization to qualifying Apple hardware. "
           "Review https://www.apple.com/legal/sla/docs/macOS27.pdf before installation.")
 ACTIONS = ("screenshot", "click", "move", "scroll", "drag", "key", "type", "find", "wait",
            "record", "send", "receive", "logs", "suspend", "show")
-COMMANDS = ("up", "video", "plan", "install", "doctor", "start", "web", "status", "stats", "stop", "mcp", *ACTIONS)
+COMMANDS = ("up", "video", "plan", "install", "verify", "doctor", "start", "web", "status", "stats", "stop", "mcp", *ACTIONS)
 
 
 def free_memory():
@@ -78,6 +81,28 @@ def kernel_info():
                 swap_used_mib=swapped, kernel_advice=note)
 
 
+def storage(home):
+    """Follow a separate installer cache. Never treat thin provisioning as a guarantee."""
+    import shutil
+
+    def volume(path):
+        return next(p for p in [path, *path.parents] if p.exists())
+
+    machines = volume(home / "data/vms")
+    directory = home / "data/installers"
+    cache = volume(directory)
+    image = directory / IPSW
+    # Match reims-ctl restore::space_needed. Reims checks the exact size later.
+    restore = IPSW_BYTES + IPSW_BYTES // 4 + (64 << 20)
+    return dict(filesystem_free_gib=shutil.disk_usage(machines).free >> 30,
+                installer_directory=str(directory.resolve()),
+                installer_free_gib=shutil.disk_usage(cache).free >> 30,
+                shared_filesystem=cache.stat().st_dev == machines.stat().st_dev,
+                installer_expected_bytes=IPSW_BYTES,
+                installer_size_matches=image.is_file() and image.stat().st_size == IPSW_BYTES,
+                restore_estimate_gib=round(restore / (1 << 30), 2))
+
+
 def prerequisites(home):
     """Read-only hints before installing the large tool bundle or a guest."""
     import ctypes
@@ -91,11 +116,10 @@ def prerequisites(home):
             ctypes.CDLL(soname)
         except OSError:
             missing.append(soname)
-    base = next(p for p in [home, *home.parents] if p.exists())
     nodes = ("/dev/kvm", "/dev/udmabuf", os.getenv("MACBOX_RENDER_NODE", "/dev/dri/renderD128"))
     return dict(**kernel_info(),
                 devices={node: os.access(node, os.R_OK | os.W_OK) for node in nodes},
-                missing_libraries=missing, filesystem_free_gib=shutil.disk_usage(base).free >> 30,
+                missing_libraries=missing, **storage(home),
                 missing_video_tools=[x for x in ("sway", "selkies") if not shutil.which(x)])
 
 
@@ -115,8 +139,12 @@ def private_dir(home):
 
 
 def environment(home):
-    return dict(os.environ, REIMS_CTL_CONFIG_DIR=str(home / "config"),
-                REIMS_CTL_DATA_DIR=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"))
+    env = dict(os.environ, REIMS_CTL_CONFIG_DIR=str(home / "config"),
+               REIMS_CTL_DATA_DIR=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"))
+    # These override even a complete unpacked distribution, invalidating the probe.
+    for name in ("REIMS_CTL_QEMU", "REIMS_CTL_UTIL"):
+        env.pop(name, None)
+    return env
 
 
 def engine(release):
@@ -132,6 +160,13 @@ def engine(release):
                             "-accel", f"rootstock,check={MACOS}"], capture_output=True, text=True, timeout=20)
     return ("Rootstock candidate" if probe.returncode == 0 else "TCG fallback") + " — " + (
         probe.stdout.strip() or probe.stderr.strip())
+
+
+def translator_memory(cpu):
+    # Reims engine::beside_ram_mib. This is a planning allowance, not resident usage.
+    if platform.machine() == "aarch64":
+        return 0
+    return 4 if cpu.startswith("Rootstock") else 1
 
 
 def configure(ctl, path, config):
@@ -154,7 +189,7 @@ def lookup(ctl):
     return next((entry for entry in vms if entry["name"] == VM), None)
 
 
-def start(ctl, home, path, *, video=None):
+def start(ctl, home, path, *, video=None, translator_gib=0):
     vm = lookup(ctl)
     if vm and vm["state"] == "running":
         if not path.is_socket():
@@ -167,8 +202,8 @@ def start(ctl, home, path, *, video=None):
         print(NOTICE, flush=True)
         available = free_memory()
         options = resources(available, len(os.sched_getaffinity(0)))
-        if available < int(options["memory"][:-1]) + 1:
-            raise ValueError("Too little available RAM for the proposed VM and host. Free memory first.")
+        if available < int(options["memory"][:-1]) + translator_gib + 1:
+            raise ValueError("Too little available RAM for the VM, CPU translator and host. Free memory first.")
         ctl("doctor")
         args = [part for key, value in options.items() for part in ("--" + key, str(value))]
         ctl("create", VM, "--ipsw", MACOS, *args)
@@ -206,19 +241,29 @@ def main():
     default = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "macbox/desktop"
     home = Path(os.getenv("MACBOX_DESKTOP_HOME", default)).expanduser().resolve()
     path = check_path(home)
-    tools = home / install.archive()[1]
-    release = Path(os.getenv("MACBOX_REIMS_DIR", tools)).resolve()
+    external = os.getenv("MACBOX_REIMS_DIR")
+    tools = install.tools_dir(home, external)
+    release = Path(external or tools).resolve()
     binary = release / "bin/reims-ctl"
     if cmd == "plan":
         available = free_memory()
         options = resources(available, len(os.sched_getaffinity(0)))
+        cpu = engine(release) if binary.exists() else "check after install"
         print(json.dumps(dict(macos=MACOS, profile="vmapple-arm64",
                               host=platform.machine(), directory=str(home), available_ram_gib=available,
                               **prerequisites(home),
                               create=options,
-                              translated_by=engine(release) if binary.exists() else "check after install",
+                              translated_by=cpu, reims=str(release),
+                              translator_reserve_gib=translator_memory(cpu),
                               notice=NOTICE), indent=2))
         check_kernel()
+        return
+    if cmd == "verify":
+        from verify import verify
+        report = verify(release, environment(home), MACOS)
+        print(json.dumps(report, indent=2))
+        if not report["rootstock_integrated"] or not report["doctor_passed"]:
+            sys.exit(1)
         return
     if cmd in ("up", "start", "video", "mcp"):
         # The upstream MCP server can start and resume VMs without going through start().
@@ -242,6 +287,7 @@ def main():
 
     def ctl(*arguments, capture=False):
         return subprocess.run([binary, *arguments], env=env, text=True,
+                              stdin=subprocess.DEVNULL if arguments[0] == "doctor" else None,
                               stdout=subprocess.PIPE if capture else None, check=True).stdout
 
     if cmd in ("up", "start", "install", "video"):
@@ -250,12 +296,15 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Another install or start is still in progress") from None
-            install.install(home)
+            if external and not binary.is_file():
+                raise ValueError(f"Missing reims-ctl in {release}/bin")
+            install.install(home, external)
             ctl("--version")
-            print("ARM64 engine:", engine(release), flush=True)
+            cpu = engine(release)
+            print("ARM64 engine:", cpu, flush=True)
             if cmd == "install":
                 return
-            start(ctl, home, path, video=video)
+            start(ctl, home, path, video=video, translator_gib=translator_memory(cpu))
             if cmd == "start":
                 return
     if cmd in ("web", "up", "video"):
@@ -265,7 +314,7 @@ def main():
             video.serve(home, lookup(ctl), port)
             return
         import asyncio
-        install.validate(tools)
+        install.validate(tools, web_only=True)
         sys.path.insert(0, str(tools / "websockets.whl"))
         import browser
         print("Open this private link. Ctrl-C closes access and leaves the VM running.", flush=True)

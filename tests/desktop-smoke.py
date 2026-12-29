@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Real QEMU, MCP, noVNC and Chromium, with an echoing boot sector. No macOS or GPU required."""
+"""Real QEMU, MCP, noVNC and Chromium, with an echoing boot sector or --arm bare-metal guest. No macOS or GPU required."""
+import argparse
 import json
 from http.client import HTTPConnection
 import os
@@ -39,14 +40,39 @@ def access_checks(url):
     print("Rejected foreign host, origin, invalid credentials and traversal")
 
 
-def smoke(tmp, release):
-    os.environ.update(MACBOX_DESKTOP_HOME=str(tmp))
-    os.environ.pop("MACBOX_REIMS_DIR", None)
-    (tmp / release.name).symlink_to(release)
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        os.environ["MACBOX_DESKTOP_PORT"] = str(free.getsockname()[1])
+def arm_guest(tmp, release):
+    # The registry uses Reims' minimum memory size. QEMU actually gets 1 GiB.
+    (tmp / "vm.toml").write_text("""name = "macbox27"
+profile = "vmapple-arm64"
+cpus = 1
+memory_mib = 2048
+disk = "boot.img"
+disk_format = "raw"
+[vmapple]
+aux = "unused.img"
+ecid = "0x1234"
+""")
+    (tmp / "boot.ld").write_text("""
+        ENTRY(_start)
+        SECTIONS {
+            . = 0x40080000;
+            .text : { *(.text.boot) *(.text*) }
+            .rodata : { *(.rodata*) }
+            .data : { *(.data*) }
+            .bss : { *(.bss*) }
+        }
+    """)
+    sp.run(["clang", "--target=aarch64-none-elf", "-O2", "-ffreestanding", "-mgeneral-regs-only",
+            "-c", Path(__file__).with_name("desktop-arm.c").resolve(), "-o", "boot.o"], cwd=tmp, check=True)
+    sp.run(["ld.lld", "-T", "boot.ld", "--oformat", "binary", "boot.o", "-o", "boot.img"], cwd=tmp, check=True)
+    return [release / "qemu/bin/qemu-system-aarch64", "-machine", "virt", "-smp", "1", "-m", "1G",
+            "-accel", f"rootstock,monitor={release}/qemu/share/qemu/rootstock.bin,store=",
+            "-device", "ramfb,id=gfx", "-global", "virtio-mmio.force-legacy=false",
+            "-device", "virtio-keyboard-device,bus=virtio-mmio-bus.0", "-device", "virtio-mouse-device",
+            "-kernel", "boot.img", "-serial", "file:keys"]
 
+
+def x86_guest(tmp, release):
     # The guest echoes keys to its video memory and to a serial debug port for independent checks.
     assembly = """
         .code16
@@ -77,8 +103,25 @@ def smoke(tmp, release):
     sp.run(["ld", "-m", "elf_i386", "-Ttext", "0x7c00", "--oformat", "binary", "-e", "0x7c00",
             "-o", "boot.img", "boot.o"], cwd=tmp, check=True)
     os.truncate(tmp / "boot.img", 8 << 20)
+    return [release / "qemu/bin/qemu-system-x86_64", "-machine", "q35", "-accel", "tcg",
+            "-device", "VGA,id=gfx", "-drive", "format=raw,file=boot.img,readonly=off", "-debugcon", "file:keys"]
+
+
+def smoke(tmp, release, assets=None, arm=False):
+    os.environ.update(MACBOX_DESKTOP_HOME=str(tmp))
+    os.environ.pop("MACBOX_REIMS_DIR", None)
+    if assets:
+        os.environ["MACBOX_REIMS_DIR"] = str(release)
+        main.install.tools_dir(tmp, True).symlink_to(assets)
+    else:
+        (tmp / release.name).symlink_to(release)
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        os.environ["MACBOX_DESKTOP_PORT"] = str(free.getsockname()[1])
+
     sp.run([*CLI, "status"], check=True, stdout=sp.DEVNULL)
     register(tmp)
+    qemu = (arm_guest if arm else x86_guest)(tmp, release)
     vnc = tmp / "display.sock"
 
     def ctl(*args):
@@ -87,19 +130,20 @@ def smoke(tmp, release):
 
     main.configure(ctl, vnc, tmp / "vm.toml")
     settings = tomllib.loads((tmp / "vm.toml").read_text())
-    qemu = [release / "qemu/bin/qemu-system-x86_64", "-machine", "q35", "-accel", "tcg",
-            "-display", "none", "-vga", "none", "-device", "VGA,id=gfx", "-nic", "none",
-            "-pidfile", str(tmp / "qemu.pid"), "-qmp", f"unix:{tmp}/qmp.sock,server=on,wait=off",
-            "-drive", "format=raw,file=boot.img,readonly=off", "-debugcon", "file:keys",
-            "-trace", "enable=input_event_*,file=events", *settings["extra_args"]]
+    qemu += ["-display", "none", "-vga", "none", "-nic", "none",
+             "-pidfile", str(tmp / "qemu.pid"), "-qmp", f"unix:{tmp}/qmp.sock,server=on,wait=off",
+             "-trace", "enable=input_event_*,file=events", *settings["extra_args"]]
     children = []
     try:
+        started = time.monotonic()
         children.append(sp.Popen(qemu, cwd=tmp))
         deadline = time.monotonic() + 10
         while not vnc.is_socket() or not (tmp / "keys").exists() or not (tmp / "keys").stat().st_size:
             if time.monotonic() > deadline or children[0].poll() is not None:
                 raise RuntimeError("No QEMU display")
             time.sleep(.03)
+        assert (tmp / "keys").read_bytes() == b">", (tmp / "keys").read_bytes()
+        print(f"QEMU guest ready in {(time.monotonic() - started) * 1000:.0f} ms")
         web = sp.Popen([*CLI, "web"], stdout=sp.PIPE, bufsize=0)
         children.append(web)
         line(web)
@@ -126,13 +170,18 @@ def smoke(tmp, release):
         shot = mcp(proc, "tools/call", dict(name="screenshot", arguments=dict(vm="macbox27")), 3)
         assert any(c["type"] == "image" for c in shot["content"])
         mcp(proc, "tools/call", dict(name="type_text", arguments=dict(vm="macbox27", text="agent")), 4)
+        deadline = time.monotonic() + 2
+        while (tmp / "keys").stat().st_size < 6 and time.monotonic() < deadline:
+            time.sleep(.01)
         assert (tmp / "keys").read_bytes() == b">agent", (tmp / "keys").read_bytes()
         sp.run(["node", str(REPO / "tests/desktop-smoke.cjs")], input=url.encode(), cwd=tmp,
-               env=dict(os.environ, WEB_PID=str(web.pid)), check=True, timeout=45)
+               env=dict(os.environ, WEB_PID=str(web.pid), SMOKE_ARM=str(int(arm))), check=True, timeout=45)
         sp.run([*CLI, "screenshot", "-o", str(tmp / "after.png")], check=True)
         assert (tmp / "after.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
         sample = json.loads(sp.check_output([*CLI, "stats", "1"], timeout=6))
         assert sample["pid"] == children[0].pid and sample["pss_mib"] > 0
+        assert sample["accelerator"] == ("rootstock" if arm else "tcg")
+        assert sample["translation_cache_allocated_bytes"] == 0
         assert sample["disk_allocated_bytes"] < (8 << 20)
         assert sample["render_ms"] is None
         print("Test VM after viewer disconnect:", sample)
@@ -149,5 +198,10 @@ def smoke(tmp, release):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arm", action="store_true", help="Use Rootstock, clang and ld.lld")
+    parser.add_argument("release", type=Path)
+    parser.add_argument("assets", type=Path, nargs="?")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        smoke(Path(directory), Path(sys.argv[1]).resolve())
+        smoke(Path(directory), args.release.resolve(), args.assets and args.assets.resolve(), args.arm)

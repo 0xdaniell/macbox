@@ -36,40 +36,69 @@ def fetch(source, dest):
         raise ValueError(f"Checksum mismatch for {url}")
 
 
-def validate(target):
-    for path in ("bin/reims-ctl", "qemu/bin/qemu-system-aarch64", "novnc/core/rfb.js",
-                 "websockets.whl"):
+def validate(target, *, web_only=False):
+    paths = ["novnc/core/rfb.js", "websockets.whl"]
+    if not web_only:
+        paths.extend(["bin/reims-ctl", "qemu/bin/qemu-system-aarch64"])
+    for path in paths:
         if not (target / path).is_file():
             raise ValueError(f"Incomplete installation in {target}, missing {path}")
 
 
-def install(home):
+def tools_dir(home, external):
+    bundled = home / archive()[1]
+    if not external or bundled.exists():
+        return bundled
+    return home / f"web-{NOVNC[1][:12]}-{WEBSOCKETS[1][:12]}"
+
+
+def compact(release):
+    """Only on a freshly extracted private distribution, before publication."""
     import shutil
     import subprocess
+
+    if strip := shutil.which("strip"):
+        # Keep symbol tables for diagnostics. Do not strip firmware or libraries.
+        for directory, pattern in (("bin", "reims-*"), ("qemu/bin", "qemu-system-*")):
+            for binary in (release / directory).glob(pattern):
+                if binary.is_file() and not binary.is_symlink():
+                    subprocess.run([strip, "--strip-debug", binary], check=True)
+    if fallocate := shutil.which("fallocate"):
+        # The firmware includes large zero-filled regions. Preserve the exact
+        # contents and logical length, even on filesystems without hole punching.
+        for firmware in (release / "qemu/share/qemu").glob("*.fd"):
+            if firmware.is_file() and not firmware.is_symlink():
+                subprocess.run([fallocate, "--dig-holes", firmware], stderr=subprocess.DEVNULL)
+
+
+def install(home, external=False):
     import tarfile
     import tempfile
 
     source, name = archive()
-    target = home / name
+    target = tools_dir(home, external)
+    web_only = target.name != name
     if target.exists():
-        validate(target)
+        validate(target, web_only=web_only)
         return target
     # Rename the complete set at once. An interrupted install cannot replace working tools.
     with tempfile.TemporaryDirectory(dir=home) as tmp:
         work = Path(tmp)
-        for artifact, filename in ((source, "reims.tar.gz"), (NOVNC, "client.tgz")):
+        archives = [(NOVNC, "client.tgz")]
+        if not web_only:
+            archives.insert(0, (source, "reims.tar.gz"))
+        for artifact, filename in archives:
             fetch(artifact, work / filename)
             with tarfile.open(work / filename) as tar:
                 tar.extractall(work, filter="data")
             (work / filename).unlink()
-        release = work / name
+        release = work / target.name
+        if web_only:
+            release.mkdir(mode=0o700)
         (work / "package").rename(release / "novnc")
         fetch(WEBSOCKETS, release / "websockets.whl")
-        validate(release)
-        # Only these private copies. Keep the symbol tables for diagnostics and leave
-        # vendor firmware, libraries, and any externally supplied QEMU alone.
-        if strip := shutil.which("strip"):
-            for binary in (release / "qemu/bin").glob("qemu-system-*"):
-                subprocess.run([strip, "--strip-debug", binary], check=True)
+        validate(release, web_only=web_only)
+        if not web_only:
+            compact(release)
         os.rename(release, target)
     return target

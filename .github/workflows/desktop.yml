@@ -1,10 +1,10 @@
 name: Desktop
 on:
   pull_request:
-    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/docker/sway.conf", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
+    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/bench/apple/**", "src/docker/sway.conf", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
   push:
     branches: [main]
-    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/docker/sway.conf", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
+    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/bench/apple/**", "src/docker/sway.conf", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,8 @@ jobs:
         run: |
           bash -n macbox
           node --check src/bench/desktop/watch.cjs
-          python3 -m compileall -q src/bench/desktop
+          for recipe in src/bench/desktop/*.sh; do bash -n "$recipe"; done
+          python3 -m compileall -q src/bench/desktop src/bench/apple
           python3 -m unittest discover -s tests
       - name: Install desktop tools and browser test dependencies
         run: |

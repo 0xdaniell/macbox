@@ -1,0 +1,48 @@
+[
+  {
+    "version": "reims-ctl 2026-12-29.18e7a27 (18e7a276961b5cc2cd5e424d6a9a00f7658dcadc)",
+    "macos": "27.3.1",
+    "selection": "",
+    "checks": {
+      "selected_qemu": true,
+      "vmapple": true,
+      "graphics": true,
+      "guest_drivers": true,
+      "accelerator": false,
+      "monitor": false,
+      "selected_by_ctl": false
+    },
+    "notes": {},
+    "rootstock_integrated": false,
+    "doctor_passed": false,
+    "doctor_failures": [
+      "FAIL kernel: this host runs Linux 7.0, and a VM on reims-vgpu's GPU needs Linux 7.2 or later: before 7.2 a udmabuf over large pages is malformed, and an AMD GPU is bound to the wrong pages of the guest's memory. Install a newer kernel, then start the VM again. Ubuntu has one from 26.10 on: upgrade to that release (sudo do-release-upgrade; on an LTS, first set Prompt=normal in /etc/update-manager/release-upgrades)"
+    ]
+  },
+  {
+    "version": "reims-ctl 2026-12-29.80d9283 (80d9283764253beac79337b118121b8747e63cc6)",
+    "macos": "27.3.1",
+    "selection": "ok   accelerator: for arm64 VMs: Rootstock can run here: nobody has tried it on such a CPU (family 6, model 198), and its own test found nothing wrong",
+    "checks": {
+      "selected_qemu": true,
+      "vmapple": true,
+      "graphics": true,
+      "guest_drivers": true,
+      "accelerator": true,
+      "monitor": true,
+      "selected_by_ctl": true,
+      "abi": true,
+      "macos": true,
+      "persistent_cache": true
+    },
+    "notes": {
+      "abi": "This monitor and this QEMU go together: both speak version 8 of the interface",
+      "macos": "Rootstock can run here: nobody has tried it on such a CPU (family 6, model 198), and its own test found nothing wrong"
+    },
+    "rootstock_integrated": true,
+    "doctor_passed": false,
+    "doctor_failures": [
+      "FAIL kernel: this host runs Linux 7.0, and a VM on reims-vgpu's GPU needs Linux 7.2 or later: before 7.2 a udmabuf over large pages is malformed, and an AMD GPU is bound to the wrong pages of the guest's memory. Install a newer kernel, then start the VM again. Ubuntu has one from 26.10 on: upgrade to that release (sudo do-release-upgrade; on an LTS, first set Prompt=normal in /etc/update-manager/release-upgrades)"
+    ]
+  }
+]
