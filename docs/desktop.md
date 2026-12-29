@@ -14,17 +14,29 @@ the Apple software, with further conditions. A compatible PC does not by itself 
 Check your rights before installing. MacBox ships no Apple software.
 
 From the checkout, run `./macbox desktop plan`. It prints the proposed settings as JSON,
-doesn't download anything, and exits unsuccessfully for an incompatible kernel. You need:
+doesn't download anything, and exits unsuccessfully for an incompatible kernel. Check the following prerequisites before starting.
 
 - Python 3.12 or later, Bash, Linux on x86-64 or compatible ARM64, a Vulkan GPU and access
-  to KVM and `/dev/udmabuf`. [Reims requires Linux 7.2+](https://github.com/steelbrain/reims-vgpu/blob/master/docs/install.md)
-  to avoid guest memory corruption. It recommends 7.3.9+ under swap pressure.
+  to KVM and `/dev/udmabuf`. [Reims requires Linux 7.2+](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/install.md#L13-L46)
+  to avoid guest memory corruption. **Use 7.3.9+ under swap pressure**. On Intel Linux
+  keep VT-x enabled, KVM and KVM Intel available, udmabuf enabled, and a working
+  DRM render driver for the GPU. Check read/write access as the account running MacBox,
+  including over SSH. The JSON device flags only test permissions. Verify Vulkan with
+  the installed `doctor` and the actual GPU with `desktop show`.
+  Ubuntu's `uname -r` includes an ABI number. Check `kernel_base` in the plan, which
+  uses the running Ubuntu kernel's `/proc/version_signature`. If an older kernel has
+  vendor backports, verify the [swap fix](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=5cac0245ebe643f773302a96d9a68307b2a85741)
+  and [other relevant fixes](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/qemu.md#L674-L688)
+  with the vendor. MacBox cannot detect backports from the version string.
 - The host's QEMU runtime libraries. Common Debian/Ubuntu dependencies include `libfdt1`,
   `libslirp0` and `libspice-server1`. MacBox doesn't change host packages or permissions.
 - Room for the tools, a cached Apple restore image (about 25 GB), restore scratch space
   and a 64 GiB sparse disk that grows with use. Check physical storage too on thin pools.
   Saving VM state and checkpoints needs additional space. The 64 GiB default targets a
-  desktop. For larger tools set, for example, `export MACBOX_DESKTOP_DISK_GIB=192`
+  desktop. Budget 80–100 GiB of physical headroom for a first desktop as a planning
+  estimate and more for a full disk or checkpoints. The plan reports filesystem free space,
+  which can exceed what the physical pool has available. For larger tools set
+  `export MACBOX_DESKTOP_DISK_GIB=192`
   **before the first restore**. Reims cannot grow an existing ARM guest disk.
 
 On a suitable, licensed host, run one command and keep the terminal open.
@@ -51,6 +63,7 @@ The Intel VM and its `macbox.env` stay untouched.
 | `doctor` | Check the installed tools, kernel, drivers and permissions. |
 | `start` | Restore, start or resume without a web server. |
 | `web` | Attach the browser to the running VM. Ctrl-C closes the server and invalidates its link. |
+| `video` | Start with a private Wayland display or reattach its video server. |
 | `status`, `show`, `logs` | List the isolated registry in JSON, inspect settings, or read VM logs. |
 | `stats 10` | Sample the QEMU process for ten seconds, including I/O. The default is five. |
 | `suspend` | Save RAM to disk where supported. Resume before changing drivers or QEMU. |
@@ -61,18 +74,56 @@ Closing a tab leaves the VM running. If you use another machine, tunnel the same
 link locally. Choose a different `MACBOX_DESKTOP_PORT` on the server for another instance and
 forward that same port. Do not expose the server or the raw display socket on a public network.
 
+## Optional hardware video
+
+Use this path to try the same Sway and Selkies capture method used for Tahoe. It needs
+Sway, its headless backend and a working render node. On Intel, check that the VA-API
+driver advertises an H.264 encode entry point with
+`vainfo --display drm --device /dev/dri/renderD128`. Use `MACBOX_RENDER_NODE` to select
+a different node for the compositor and encoder. Check that the VM can present on it.
+
+Set `MACBOX_DESKTOP_HOME` to an existing private directory on a suitable volume first.
+Here is the tested Python package pair. Use a private environment and put its
+**Selkies executable** on PATH. The default browser doesn't need it.
+
+```sh
+uv venv --python 3.13 "${MACBOX_DESKTOP_HOME:?Set a private desktop directory}/video-tools"
+uv pip install --python "$MACBOX_DESKTOP_HOME/video-tools/bin/python" selkies==2.1.0 pixelflux==2.2.1
+PATH="$MACBOX_DESKTOP_HOME/video-tools/bin:$PATH" ./macbox desktop video
+```
+
+Start with a stopped VM and one fixed, even-sized display. The launcher creates a private headless Sway
+session and requests a borderless Reims window for this boot only. Selkies requests
+60 FPS at 8 Mbit/s. Check its console for the encoder actually selected and whether
+capture used zero copy. These settings alone do not guarantee either result.
+
+Open the printed loopback URL as `macbox`. Use the temporary control password for
+input or the separate view-only password when following an agent. Use a fresh browser
+profile to change roles if the browser keeps the login. The server disables file
+transfer, clipboard, commands, printing, audio, microphone, webcam and gamepads.
+Ctrl-C ends the server. Run the same command to reconnect with new credentials.
+The private compositor stays until QEMU exits. Check `video.log` in the desktop
+directory if it fails. Save work and shut down the guest before switching a headless
+boot into video mode. The ordinary `web` command remains available for recovery.
+
 ## Architecture
 
 - The [launcher](../src/desktop/main.py) runs Reims and QEMU on Linux directly. Ambrosia
   firmware boots the guest in QEMU's vmapple machine. Reims translates guest graphics to
-  Vulkan. The old Docker image, compositor, streaming server and simulator pool are absent.
+  Vulkan. The default launch skips Docker, the compositor, video encoder and simulator pool.
 - On compatible ARM64 hosts, Reims can use KVM. On Intel and AMD, the pinned
   [weekly build](https://github.com/steelbrain/reims-vgpu/releases/tag/2026-12-28.5b25cbd)
   uses QEMU TCG to translate ARM64 instructions. The December 29 nightly we inspected also
   lacked Rootstock. For testing an alternative full Reims distribution,
   `MACBOX_REIMS_DIR` selects its root with `bin/reims-ctl` and `qemu/bin`. The regular
   installer still supplies the web assets. Check `desktop show` for the guest's actual engine.
-  Never substitute the CPU-only benchmark binary for a desktop build.
+  Never substitute the CPU-only benchmark binary for a desktop build. [Upstream lists](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/using-reims-ctl.md#L87-L99)
+  the December 30 nightly and January 4 weekly as the first intended to bundle Rootstock.
+  Test for it at runtime. It also has a persistent translated-code cache and needs extra RAM.
+- Keep the Intel guest as the fallback. [Reims reports](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/install.md#L7-L11)
+  one x86 macOS 27 desktop on Windows with AMD graphics. This leaves the Linux Intel
+  path unproven. An application compatibility layer cannot test the installed OS, boot
+  chain, Finder, WindowServer or the guest driver together.
 - The [installer](../src/desktop/install.py) verifies SHA-256 before unpacking and publishes
   the complete tool set by rename. When GNU strip is available, it removes debug information
   from the private QEMU executables. No daemon runs between sessions.
@@ -88,7 +139,10 @@ forward that same port. Do not expose the server or the raw display socket on a 
   The toolbar adds Command for the next key, Spotlight, full screen and view only. A hidden
   tab disconnects to avoid unnecessary frame reads. The guest and MCP session continue.
   The browser has no audio, shared clipboard, file picker or VM power controls. Hardware
-  video encoding and the browser frame rate on macOS are unverified.
+  video encoding and the browser frame rate on macOS are unverified. With the Reims GPU,
+  a [refresh can request a full image readback](https://github.com/steelbrain/qemu-reims-vgpu/blob/e6526f92eeb8cac9c63cb0b63fe97f28c14f71cd/hw/display/reims-graphics-pci.c#L2624-L2661).
+  [Tahoe measured only 2–3 FPS over QEMU VNC](performance.md#tried-no-gain).
+  Keep the video path available until both have been measured on the new guest.
 
 ## Agents
 
@@ -110,6 +164,12 @@ image matching, recording, file exchange and lifecycle controls. Availability de
 on the guest and host. Treat the client as a trusted operator with access to guest accounts,
 network and the files it transfers. Use view only when watching an agent. Two controllers
 share one keyboard, pointer and foreground window. Use separate desktops for independent work.
+
+For a known sequence of independent inputs, use `press_keys` with `picture: false`
+and `wait: false`, then take one `screenshot`. For text use `type_text`. If the next
+action depends on the result, wait for the target with `find` or check a fresh image.
+Use the server's normal waits for unknown startup and animation times. An input
+acknowledgement does not guarantee that the next picture is current.
 
 An agent without MCP can also use the CLI.
 
@@ -150,6 +210,58 @@ The Reims kernel guard stopped macOS before download. No guest image from the In
 | Boot to verified shell | 1,336.5 ms | 1,425 ms |
 | Compression pipeline | 659.5 ms | 97 ms |
 | QEMU proportional memory after pipeline | 225.75 MiB | 454.7 MiB |
+
+### Browser and agent comparison
+
+The [benchmark](../src/bench/desktop/README.md) measures the existing MacBox Selkies
+path against [Voxl](https://github.com/tembo/voxl) and the direct noVNC bridge.
+Median of three interleaved 1280×800 local scrolling runs, 300 source frames each.
+CPU and PSS cover the source process and streaming services. The browser and test
+pattern generator are separate. Lag starts at the source timestamp and ends at a
+browser animation callback, before scanout. The last column is the final settled image.
+
+| Source and path | Unique FPS | CPU cores | PSS MiB | Lag ms | RGB PSNR |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| QEMU VGA · noVNC | 31.81 | 0.300 | 73.6 | 27 | exact |
+| QEMU VGA · Selkies | 32.76 | 0.248 | 231.6 | 39 | 45.0 dB |
+| QEMU VGA · Voxl | 33.16 | 0.330 | 124.0 | 21 | 40.8 dB |
+| SDL · Selkies | 58.56 | 0.202 | 210.6 | 34 | 44.6 dB |
+| SDL · Voxl | 59.80 | 0.626 | 136.9 | 21 | 41.8 dB |
+
+All three paths stalled near 33 FPS with the same VGA producer. Replacing that producer
+with a native SDL window let both video paths approach 60 FPS. Voxl had lower lag and
+memory use. Selkies spent 68% less CPU on the SDL scroll and kept more detail in the last
+frame. It used the Intel GPU, with 17.5% render and 4.4% video engine time on that workload.
+Voxl used software x264 on X11. In the SDL moving-window test Selkies delivered 57.15 FPS
+and Voxl 50.60. A later busy-host validation delivered **47.85 and 41.77 FPS** respectively
+on the SDL scroll. A final validation measured 57.75 and 59.62 FPS. The two extra
+validations are tagged separately. These are short, variable tests. The [samples](measurements/streaming-2026-12-29.jsonl)
+do not establish macOS performance or the quality of a WAN session.
+
+The scoped Reims MCP server delivered all nine keys with fresh immediate screenshots.
+Linux [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) 0.88.0
+needed foreground input. Background delivery required write access to `/dev/uinput`,
+which we left unchanged. It saw the QEMU window, with no accessibility tree for the
+software inside. Two of nine immediate shots reflected the input. With 50 ms added,
+all nine did. Two buffered repeats returned 4/9 and 1/9 fresh immediately, and 9/9
+with the wait in both. A fixed delay is not a correctness guarantee. Timing alone
+would have missed this problem. Guest-local accessibility
+remains a separate experiment requiring a running Mac and permission in it.
+
+Three Reims key calls with a single explicit screenshot took 89.59 ms median versus
+701.25 ms for `do`, both correct in nine trials. The upstream [batch implementation](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/crates/reims-ctl/src/mcp.rs#L1996-L2012)
+inserts gaps and the [picture response](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/crates/reims-ctl/src/mcp.rs#L2228-L2242)
+can wait again. Deferring installer and web imports and replacing the CLI process for
+agent commands reduced median one-key CLI time from 88.03 to 60.19 ms. See the
+[agent samples](measurements/agents-2026-12-29.jsonl) for exact trials.
+
+In the final validation, three repeated keys via one `press_keys` with `times: 3`
+and the picture included took 483.27 ms. Asking for no picture and requesting it
+immediately afterwards took 79.63 ms. For `type_text` the equivalent pair was
+482.03 and 78.53 ms. All 36 pictures passed the freshness check. The CLI comparison
+repeated at 92.18 and 64.25 ms. A separate trial tagged `unbuffered-reader` used
+byte-at-a-time reads of large JSON lines, adding substantial client overhead. Its
+timings are excluded from comparisons.
 
 ### Reproduce
 

@@ -16,7 +16,12 @@ or through MCP. Start with a read-only host check.
 On a suitable, licensed host, `./macbox desktop` installs the tools, asks Reims to restore
 macOS 27.3.1, starts the VM, then prints a private browser link. It uses a separate disk and
 configuration. Linux 7.2+, Python 3.12+, KVM and a compatible Vulkan GPU are prerequisites.
-The pinned x86-64 build translates ARM instructions in software. Expect substantial CPU overhead.
+On hosts that swap, use Linux **7.3.9 or later**. The pinned x86-64 build translates ARM
+instructions in software. Expect substantial CPU overhead.
+
+The default browser uses noVNC. For hardware video encoding try
+[`./macbox desktop video`](docs/desktop.md#optional-hardware-video) with Sway and Selkies.
+For an agent alone, use `desktop start` and `desktop mcp` to avoid running a browser server.
 
 **What works in our tests** — The tools install, ARM Linux boots, and a browser and MCP client
 can control a disposable QEMU guest. The macOS restore, graphics, interaction latency and

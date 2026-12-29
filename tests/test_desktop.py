@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src/desktop"))
 import install
 import main
+import video
 
 
 class Desktop(unittest.TestCase):
@@ -103,6 +104,85 @@ class Desktop(unittest.TestCase):
                 self.start()
         self.assertTrue(all(a[0] == "list" for a in self.calls))
 
+    def test_ubuntu_abi_is_not_the_kernel_patch_level(self):
+        meminfo = "SwapTotal: 4096 kB\nSwapFree: 1024 kB\n"
+        with patch("platform.release", return_value="7.3.0-1008-oem"):
+            for base, warning in (("7.3.7", True), ("7.3.9", False), ("7.4.0", False)):
+                with patch.object(Path, "read_text", side_effect=[f"Ubuntu 7.3.0-1008.8-oem {base}", meminfo]):
+                    report = main.kernel_info()
+                    self.assertEqual(report["kernel_base"], base)
+                    self.assertEqual(report["swap_used_mib"], 3)
+                    self.assertEqual(bool(report["kernel_advice"]), warning)
+        with patch.object(Path, "read_text", side_effect=[FileNotFoundError(), meminfo]):
+            self.assertEqual(main.kernel_info()["kernel_base"], "7.3.9")
+
+    def test_all_vm_entry_points_check_the_kernel_before_installing(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        unused = self.home / "should-not-exist"
+        with patch.dict(os.environ, MACBOX_DESKTOP_HOME=str(unused)), patch(
+                "platform.release", return_value="7.0.0-48-generic"):
+            for command in ("start", "up", "video", "mcp"):
+                with self.subTest(command=command), patch.object(sys, "argv", ["macbox", command]):
+                    with self.assertRaisesRegex(ValueError, "7.2"):
+                        main.main()
+        self.assertFalse(unused.exists())
+
+    def test_private_video_does_not_change_headless_defaults(self):
+        with patch.object(video, "launch", side_effect=lambda home, vm, boot, lookup: boot(
+                "--env", "REIMS_VGPU_WINDOW=1")):
+            main.start(self.ctl, self.home, self.path, video=video)
+        self.assertIn("REIMS_VGPU_WINDOW=0", self.calls[-2])
+        self.assertEqual(self.calls[-1], ("start", main.VM, "--env", "REIMS_VGPU_WINDOW=1"))
+        self.calls.clear()
+        with patch.object(video, "launch") as launch:
+            main.start(self.ctl, self.home, self.path, video=video)
+            launch.assert_not_called()
+
+    def test_video_requires_one_even_fixed_display(self):
+        config = self.home / "vm.toml"
+        vm = {"dir": self.home}
+        for size in ('"1:1"', '"1600x901"', '"1600x900; exec foo"', '1280', '"1600x900,1280x800"'):
+            config.write_text('[display]\nresolution = ' + size)
+            with self.assertRaises(ValueError):
+                video.resolution(vm)
+        config.write_text('[display]\ncount = 2')
+        with self.assertRaises(ValueError):
+            video.resolution(vm)
+        config.write_text('[display]\nresolution = "1600x900"')
+        self.assertEqual(video.resolution(vm), "1600x900")
+
+    def test_video_refuses_unrelated_displays(self):
+        location = self.home / "video-private"
+        location.mkdir()
+        display = location / "wayland-1"
+        self.display.bind(str(display))
+        vm = {"state": "running", "pid": 123}
+        with patch.object(Path, "read_bytes", return_value=b"WAYLAND_DISPLAY=" + bytes(display) + b"\x00"):
+            self.assertEqual(video.display_for(self.home, vm), display)
+            with self.assertRaises(ValueError):
+                video.display_for(self.home / "another", vm)
+        with patch.object(Path, "read_bytes", return_value=b"WAYLAND_DISPLAY=wayland-1\x00"):
+            with self.assertRaises(ValueError):
+                video.display_for(self.home, vm)
+
+    def test_video_uses_private_credentials_and_display(self):
+        with patch.dict(os.environ, DISPLAY=":0", VIEWONLY_PASSWORD="old", WAYLAND_DISPLAY="wayland-0",
+                        SELKIES_PUBLIC="true", DBUS_SESSION_BUS_ADDRESS="user", WLR_BACKENDS="x11"):
+            args, env = video.stream(self.home / "wayland-2", "1280x800", 6082, "controller", "observer")
+        for name in ("DISPLAY", "VIEWONLY_PASSWORD", "SELKIES_PUBLIC", "DBUS_SESSION_BUS_ADDRESS", "WLR_BACKENDS"):
+            self.assertNotIn(name, env)
+        self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-2")
+        self.assertEqual(env["XDG_RUNTIME_DIR"], str(self.home))
+        self.assertEqual(env["SELKIES_BASIC_AUTH_PASSWORD"], "controller")
+        self.assertEqual(env["SELKIES_BASIC_AUTH_VIEWONLY_PASSWORD"], "observer")
+        self.assertNotIn("controller", " ".join(args))
+        self.assertNotIn("observer", " ".join(args))
+        self.assertIn("--addr=127.0.0.1", args)
+        self.assertIn("--allowed-origins=http://127.0.0.1:6082", args)
+        self.assertIn("--enable-basic-auth=true", args)
+        self.assertIn("--command-enabled=false|locked", args)
+        self.assertIn("--file-transfers=none", args)
+
     def test_block_unsafe_paths_and_permissions(self):
         for path in ("v,share=force-shared", "a\nb", "a'b", "z" * 110):
             with self.assertRaises(ValueError):
@@ -118,7 +198,12 @@ class Desktop(unittest.TestCase):
         env = dict(os.environ, MACBOX_CONFIG=str(config), MACBOX_DESKTOP_HOME=str(home))
         result = subprocess.run([ROOT / "macbox", "desktop", "plan"], env=env,
                                 capture_output=True, text=True, timeout=10)
-        self.assertEqual(json.loads(result.stdout)["profile"], "vmapple-arm64")
+        report = json.loads(result.stdout)
+        self.assertEqual(report["profile"], "vmapple-arm64")
+        self.assertEqual(report["recommended_kernel"], "7.3.9+")
+        self.assertIn("/dev/udmabuf", report["devices"])
+        self.assertIsInstance(report["missing_libraries"], list)
+        self.assertIsInstance(report["filesystem_free_gib"], int)
         self.assertFalse(home.exists())
 
     def test_select_resources(self):

@@ -1,13 +1,7 @@
 """User-local desktop tools. Never touch a Tahoe build or the system package manager."""
-import hashlib
 import os
 from pathlib import Path
 import platform
-import shutil
-import subprocess
-import tarfile
-import tempfile
-from urllib.request import urlopen
 
 RELEASE = "2026-12-28.5b25cbd"
 ARCHIVES = {
@@ -28,6 +22,9 @@ def archive():
 
 
 def fetch(source, dest):
+    import hashlib
+    from urllib.request import urlopen
+
     url, digest = source
     print(f"Fetching {url.rsplit('/', 1)[-1]}", flush=True)
     checksum = hashlib.sha256()
@@ -47,6 +44,11 @@ def validate(target):
 
 
 def install(home):
+    import shutil
+    import subprocess
+    import tarfile
+    import tempfile
+
     source, name = archive()
     target = home / name
     if target.exists():

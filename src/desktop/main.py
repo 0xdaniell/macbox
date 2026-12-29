@@ -1,13 +1,11 @@
 """The macOS 27 desktop, kept separate from MacBox's Intel VM."""
 import argparse
-import asyncio
 import fcntl
 import json
 import os
 from pathlib import Path
 import platform
 import re
-import shlex
 import subprocess
 import sys
 import tarfile
@@ -20,7 +18,7 @@ NOTICE = ("Apple restricts macOS virtualization to qualifying Apple hardware. "
           "Review https://www.apple.com/legal/sla/docs/macOS27.pdf before installation.")
 ACTIONS = ("screenshot", "click", "move", "scroll", "drag", "key", "type", "find", "wait",
            "record", "send", "receive", "logs", "suspend", "show")
-COMMANDS = ("up", "plan", "install", "doctor", "start", "web", "status", "stats", "stop", "mcp", *ACTIONS)
+COMMANDS = ("up", "video", "plan", "install", "doctor", "start", "web", "status", "stats", "stop", "mcp", *ACTIONS)
 
 
 def free_memory():
@@ -54,7 +52,51 @@ def check_kernel():
     match = re.match(r"(\d+)\.(\d+)", version)
     if not match or tuple(map(int, match.groups())) < (7, 2):
         raise ValueError(f"Linux {version} cannot use this Reims GPU. Linux 7.2+ required "
-                         "(udmabuf memory corruption risk). No macOS download started.")
+                         "(udmabuf memory corruption risk). Use 7.3.9+ under swap pressure.")
+
+
+def kernel_info():
+    # Ubuntu's uname release encodes the ABI. Its last component is not the
+    # upstream patch level. Only the running kernel is relevant to the guard.
+    release = platform.release()
+    signature = Path("/proc/version_signature")
+    try:
+        fields = signature.read_text().split()
+    except OSError:
+        fields = []
+    version = fields[-1] if len(fields) == 3 and fields[0] == "Ubuntu" else release
+    match = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    base = match[0] if match else None
+    usage = {line.split(":")[0]: int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()
+             if line.startswith(("SwapTotal:", "SwapFree:"))}
+    swapped = (usage["SwapTotal"] - usage["SwapFree"]) >> 10
+    note = None
+    if swapped and (not match or tuple(map(int, match.groups())) < (7, 3, 9)):
+        note = ("Swap is in use. Prefer Linux 7.3.9+ or verify a vendor backport of "
+                "mm/vmscan fix 5cac0245ebe6 before running a desktop.")
+    return dict(kernel=release, kernel_base=base, minimum_kernel="7.2", recommended_kernel="7.3.9+",
+                swap_used_mib=swapped, kernel_advice=note)
+
+
+def prerequisites(home):
+    """Read-only hints before installing the large tool bundle or a guest."""
+    import ctypes
+    import shutil
+    missing = []
+    libraries = ["libslirp.so.0", "libfdt.so.1", "libvulkan.so.1"]
+    if platform.machine() == "x86_64":
+        libraries.append("libspice-server.so.1")
+    for soname in libraries:
+        try:
+            ctypes.CDLL(soname)
+        except OSError:
+            missing.append(soname)
+    base = next(p for p in [home, *home.parents] if p.exists())
+    nodes = ("/dev/kvm", "/dev/udmabuf", os.getenv("MACBOX_RENDER_NODE", "/dev/dri/renderD128"))
+    return dict(**kernel_info(),
+                devices={node: os.access(node, os.R_OK | os.W_OK) for node in nodes},
+                missing_libraries=missing, filesystem_free_gib=shutil.disk_usage(base).free >> 30,
+                missing_video_tools=[x for x in ("sway", "selkies") if not shutil.which(x)])
 
 
 def check_path(home):
@@ -94,6 +136,7 @@ def engine(release):
 
 def configure(ctl, path, config):
     # Persist across the automatic first-boot reset and starts from an MCP client.
+    import shlex
     import tomllib
     settings = tomllib.loads(config.read_text())
     vnc = f"unix:{path},display=gfx,connections=1"
@@ -111,7 +154,7 @@ def lookup(ctl):
     return next((entry for entry in vms if entry["name"] == VM), None)
 
 
-def start(ctl, home, path):
+def start(ctl, home, path, *, video=None):
     vm = lookup(ctl)
     if vm and vm["state"] == "running":
         if not path.is_socket():
@@ -137,7 +180,10 @@ def start(ctl, home, path):
         if not directory.is_relative_to(home / "data"):
             raise ValueError("Refusing to configure a VM outside this desktop's data directory")
         configure(ctl, path, directory / "vm.toml")
-    ctl("start", VM, "--headless")
+    if video:
+        video.launch(home, vm, lambda *args: ctl("start", VM, *args), lambda: lookup(ctl))
+    else:
+        ctl("start", VM, "--headless")
     if not path.is_socket():
         raise ValueError("Display socket missing after start. Check 'macbox desktop logs'.")
 
@@ -166,25 +212,39 @@ def main():
     if cmd == "plan":
         available = free_memory()
         options = resources(available, len(os.sched_getaffinity(0)))
-        print(json.dumps(dict(macos=MACOS, profile="vmapple-arm64", kernel=platform.release(),
+        print(json.dumps(dict(macos=MACOS, profile="vmapple-arm64",
                               host=platform.machine(), directory=str(home), available_ram_gib=available,
-                              devices={node: os.access(node, os.R_OK | os.W_OK)
-                                       for node in ("/dev/kvm", "/dev/udmabuf")},
+                              **prerequisites(home),
                               create=options,
                               translated_by=engine(release) if binary.exists() else "check after install",
                               notice=NOTICE), indent=2))
         check_kernel()
         return
-    if cmd in ("up", "start"):
+    if cmd in ("up", "start", "video", "mcp"):
+        # The upstream MCP server can start and resume VMs without going through start().
         check_kernel()
+        if advice := kernel_info()["kernel_advice"]:
+            print(f"macbox desktop: {advice}", file=sys.stderr)
+    if cmd in ("up", "video", "web"):
+        port = int(os.getenv("MACBOX_DESKTOP_PORT", "6082"))
+        if not 1024 <= port <= 65535:
+            raise ValueError("MACBOX_DESKTOP_PORT must be 1024–65535")
+    video = None
+    if cmd == "video":
+        import video
+        video.check(home, port)
     private_dir(home)
     env = environment(home)
+    if video:
+        # The private socket is passed only to QEMU. Do not let it inherit a second display.
+        for name in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SWAYSOCK"):
+            env.pop(name, None)
 
     def ctl(*arguments, capture=False):
         return subprocess.run([binary, *arguments], env=env, text=True,
                               stdout=subprocess.PIPE if capture else None, check=True).stdout
 
-    if cmd in ("up", "start", "install"):
+    if cmd in ("up", "start", "install", "video"):
         with (home / ".lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -195,15 +255,16 @@ def main():
             print("ARM64 engine:", engine(release), flush=True)
             if cmd == "install":
                 return
-            start(ctl, home, path)
+            start(ctl, home, path, video=video)
             if cmd == "start":
                 return
-    if cmd in ("web", "up"):
+    if cmd in ("web", "up", "video"):
         if not path.is_socket():
             raise ValueError("No display socket. Run 'macbox desktop start' first.")
-        port = int(os.getenv("MACBOX_DESKTOP_PORT", "6082"))
-        if not 1024 <= port <= 65535:
-            raise ValueError("MACBOX_DESKTOP_PORT must be 1024–65535")
+        if video:
+            video.serve(home, lookup(ctl), port)
+            return
+        import asyncio
         install.validate(tools)
         sys.path.insert(0, str(tools / "websockets.whl"))
         import browser
@@ -226,7 +287,7 @@ def main():
     elif cmd == "stop":
         ctl("stop", VM, "--timeout", "0")
     else:
-        ctl(cmd, VM, *args.args)
+        os.execve(binary, [str(binary), cmd, VM, *args.args], env)
 
 
 if __name__ == "__main__":

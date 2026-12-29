@@ -4,7 +4,6 @@ import json
 from http.client import HTTPConnection
 import os
 from pathlib import Path
-import select
 import socket
 import subprocess as sp
 import sys
@@ -16,30 +15,10 @@ from urllib.parse import urlsplit
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src/desktop"))
 import main
+sys.path.insert(0, str(REPO / "src/bench/desktop"))
+from fixture import line, mcp, register
 
 CLI = [str(REPO / "macbox"), "desktop"]
-
-
-def line(proc, timeout=10):
-    if not select.select([proc.stdout], [], [], timeout)[0]:
-        raise TimeoutError("No response")
-    result = proc.stdout.readline().decode()
-    if not result:
-        raise RuntimeError(f"Unexpected exit: {proc.poll()}")
-    return result
-
-
-def mcp(proc, method, params, number=None):
-    message = dict(jsonrpc="2.0", method=method, params=params)
-    if number is not None:
-        message["id"] = number
-    proc.stdin.write((json.dumps(message) + "\n").encode())
-    proc.stdin.flush()
-    if number is not None:
-        result = json.loads(line(proc))
-        assert result.get("id") == number and "result" in result, result.keys()
-        assert not result["result"].get("isError"), result["result"]["content"][0]["text"]
-        return result["result"]
 
 
 def access_checks(url):
@@ -99,19 +78,7 @@ def smoke(tmp, release):
             "-o", "boot.img", "boot.o"], cwd=tmp, check=True)
     os.truncate(tmp / "boot.img", 8 << 20)
     sp.run([*CLI, "status"], check=True, stdout=sp.DEVNULL)
-    (tmp / "config/vms.toml").write_text(f'[[vm]]\nname = "macbox27"\ndir = "{tmp}"\n')
-    (tmp / "vm.toml").write_text("""name = "macbox27"
-profile = "q35-x86_64"
-cpus = 2
-memory_mib = 2048
-disk = "boot.img"
-disk_format = "raw"
-graphics = "vmware-svga"
-[q35]
-opencore = "unused.img"
-firmware_code = "unused.fd"
-firmware_vars = "vars.fd"
-""")
+    register(tmp)
     vnc = tmp / "display.sock"
 
     def ctl(*args):
@@ -139,7 +106,15 @@ firmware_vars = "vars.fd"
         url = line(web).strip()
         assert url.startswith("http://127.0.0.1:")
         access_checks(url)
-        proc = sp.Popen([*CLI, "mcp"], stdout=sp.PIPE, stdin=sp.PIPE, bufsize=0)
+        # This CI fixture never starts the virtual GPU. Exercise its upstream
+        # stdio protocol directly on kernels where the MacBox launcher must refuse.
+        try:
+            main.check_kernel()
+        except ValueError:
+            server = [release / "bin/reims-ctl", "mcp-server", main.VM]
+        else:
+            server = [*CLI, "mcp"]
+        proc = sp.Popen(server, env=main.environment(tmp), stdout=sp.PIPE, stdin=sp.PIPE, bufsize=0)
         children.append(proc)
         mcp(proc, "initialize", dict(protocolVersion="2025-06-18", capabilities={},
             clientInfo=dict(name="test", version="1")), 1)
