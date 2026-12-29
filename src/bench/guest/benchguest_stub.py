@@ -116,6 +116,9 @@ def _stub_source(argv, s):
 
 
 def _stub_run(argv):
+    # Capture before publishing the call. The interruption test kills the
+    # driver as soon as it sees the simslim entry.
+    driver = os.getppid()
     _log(argv)
     s = load()
     out, err, rc = "", "", 0
@@ -135,7 +138,14 @@ def _stub_run(argv):
         # simslim --set <set> on <udid> --profile <file>: shuts the device down, rewrites its services, reboots it
         u = argv[4]
         if fault("slowslim") is not None:
-            time.sleep(120)                          # a run that is killed while its seed is half made
+            # Run.popen gives helpers their own process group. Simulate the
+            # lost guest session too, without completing a seed after the
+            # driver was killed or blocking the next test on the stub lock.
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                if os.getppid() != driver:
+                    os._exit(1)
+                time.sleep(0.1)
         if fault("slimfail") is not None:
             rc, err = 1, "simslim: injected failure"
         elif s["devs"].get(u, {}).get("state") != "Booted":
