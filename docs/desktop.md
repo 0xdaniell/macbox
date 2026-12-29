@@ -34,8 +34,10 @@ doesn't download anything, and exits unsuccessfully for an incompatible kernel. 
   vendor backports, verify the [swap fix](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=5cac0245ebe643f773302a96d9a68307b2a85741)
   and [other relevant fixes](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/qemu.md#L674-L688)
   with the vendor. MacBox cannot detect backports from the version string.
-- The host's QEMU runtime libraries. Common Debian/Ubuntu dependencies include `libfdt1`,
-  `libslirp0` and `libspice-server1`. MacBox doesn't change host packages or permissions.
+- The host's QEMU runtime libraries. The pinned x86-64 Linux build links PulseAudio,
+  PipeWire and ALSA even with guest audio disabled. See the [Ubuntu 24.04 package
+  list](../.github/workflows/desktop.yml) for the tested runner. MacBox doesn't
+  change host packages or permissions.
 - Room for the tools, a cached Apple restore image (about 25 GB), restore scratch space
   and a 64 GiB sparse disk that grows with use. Check physical storage too on thin pools.
   Saving VM state and checkpoints needs additional space. The 64 GiB default targets a

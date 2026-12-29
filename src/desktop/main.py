@@ -112,6 +112,9 @@ def prerequisites(home):
     libraries = ["libslirp.so.0", "libfdt.so.1", "libvulkan.so.1"]
     if platform.machine() == "x86_64":
         libraries.append("libspice-server.so.1")
+        if not os.getenv("MACBOX_REIMS_DIR"):
+            # The pinned weekly links these even with guest audio disabled.
+            libraries.extend(["libpulse.so.0", "libpipewire-0.3.so.0", "libasound.so.2", "libgtk-3.so.0"])
     for soname in libraries:
         try:
             ctypes.CDLL(soname)
@@ -148,12 +151,14 @@ def environment(home):
     return env
 
 
-def engine(release):
+def engine(release, *, required=False):
     if platform.machine() == "aarch64":
         return "ARM64 KVM (requires a compatible host CPU)"
     binary = release / "qemu/bin/qemu-system-aarch64"
     result = subprocess.run([binary, "-accel", "help"], capture_output=True, text=True, timeout=10)
     if result.returncode:
+        if required:
+            raise ValueError(f"Cannot run {binary}: {result.stderr.strip() or result.stdout.strip()}")
         return f"unavailable ({result.stderr.strip()})"
     if "rootstock" not in result.stdout.split():
         return "TCG (this QEMU has no Rootstock)"
@@ -332,7 +337,7 @@ def main():
                     raise ValueError("Managed desktop is offline. Check macbox-recovery.service and the stage file.")
             install.install(home, external)
             ctl("--version")
-            cpu = engine(release)
+            cpu = engine(release, required=True)
             print("ARM64 engine:", cpu, flush=True)
             if cmd == "install":
                 return

@@ -127,6 +127,13 @@ class Desktop(unittest.TestCase):
                         main.main()
         self.assertFalse(unused.exists())
 
+    def test_plan_reports_loader_errors_but_install_fails_before_restore(self):
+        failed = subprocess.CompletedProcess([], 127, "", "libpulse.so.0: cannot open shared object file")
+        with patch("platform.machine", return_value="x86_64"), patch("subprocess.run", return_value=failed):
+            self.assertIn("libpulse.so.0", main.engine(self.home))
+            with self.assertRaisesRegex(ValueError, "libpulse.so.0"):
+                main.engine(self.home, required=True)
+
     def test_private_video_does_not_change_headless_defaults(self):
         with patch.object(video, "launch", side_effect=lambda home, vm, boot, lookup: boot(
                 "--env", "REIMS_VGPU_WINDOW=1")):
