@@ -8,6 +8,10 @@ We have **not** verified our macOS 27.3.1 restore, guest graphics or desktop spe
 See the [December 29 migration results](measurements/migration-2026-12-29.md)
 for the source build, Intel GPU tests and measured limitations.
 
+For unattended recovery and a persistent private browser address, use the
+[systemd and Tailscale setup](recovery.md). The [gateway measurements](measurements/portal-2026-12-29.md)
+cover the real HTTPS connection and a disposable test guest.
+
 ## Start here
 
 Read [Apple's license, section 2B](https://images.apple.com/legal/sla/docs/macOS27.pdf).

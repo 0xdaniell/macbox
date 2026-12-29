@@ -192,7 +192,16 @@ def launch(home, vm, boot, lookup):
 def display_for(home, vm):
     if not vm or vm["state"] != "running":
         raise ValueError("Start with 'macbox desktop video' first")
-    entries = Path(f"/proc/{int(vm['pid'])}/environ").read_bytes().split(b"\0")
+    # exec closes the launcher pipe before the new process's environment
+    # is always readable. Only retry an empty read, never a different display.
+    proc = Path(f"/proc/{int(vm['pid'])}/environ")
+    data = proc.read_bytes()
+    for delay in (0.001, 0.004, 0.015):
+        if data:
+            break
+        time.sleep(delay)
+        data = proc.read_bytes()
+    entries = data.split(b"\0")
     for entry in entries:
         if entry.startswith(b"WAYLAND_DISPLAY=/"):
             display = Path(os.fsdecode(entry.split(b"=", 1)[1]))
@@ -209,7 +218,9 @@ def display_for(home, vm):
 
 def stream(display, size, port, password, view_password=""):
     width, height = size.split("x")
-    origin = f"http://127.0.0.1:{port}"
+    # A portal owns a private Unix socket. Only the standalone CLI needs TCP.
+    local = isinstance(port, Path)
+    origin = "http://127.0.0.1" if local else f"http://127.0.0.1:{port}"
     env = dict(
         environment(display.parent),
         TMPDIR=str(display.parent),
@@ -221,7 +232,7 @@ def stream(display, size, port, password, view_password=""):
     args = [
         "selkies",
         "--addr=127.0.0.1",
-        f"--port={port}",
+        f"--unix-socket={port}" if local else f"--port={port}",
         f"--allowed-origins={origin}",
         "--enable-basic-auth=true",
         "--basic-auth-user=macbox",
@@ -250,13 +261,19 @@ def stream(display, size, port, password, view_password=""):
     # In a private virtualenv the packaged UI is already a directory. Selkies
     # otherwise copies all its assets into a new temporary tree on every start.
     # Leave packed installs or ambiguous layouts to Selkies' own loader.
+    if root := web_root():
+        args.append(f"--web-root={root}")
+    return args, env
+
+
+def web_root():
     if executable := shutil.which("selkies"):
         prefix = Path(executable).resolve().parent.parent
         if (prefix / "pyvenv.cfg").is_file():
             pages = list((prefix / "lib").glob("python*/site-packages/selkies/selkies_web/index.html"))
             if len(pages) == 1 and pages[0].is_file():
-                args.append(f"--web-root={pages[0].parent}")
-    return args, env
+                return pages[0].parent
+    return None
 
 
 def owns_listener(pid, port):
@@ -279,29 +296,34 @@ def owns_listener(pid, port):
     return False
 
 
+@contextmanager
+def backend(display, size, port, password, view_password):
+    args, env = stream(display, size, port, password, view_password)
+    # Selkies owns input sockets in the shared runtime. A second server on
+    # another port could replace those sockets and duplicate the encoder.
+    with (display.parent / "server.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as wayland:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("A video server is already sharing this display") from None
+        # A lost compositor can leave Selkies serving a blank screen. Monitor
+        # the private socket without requesting any frames.
+        wayland.settimeout(1)
+        wayland.connect(str(display))
+        with owned(args, env) as server:
+            yield server, wayland
+
+
 def serve(home, vm, port):
     from http.client import HTTPConnection, HTTPException
 
     display = display_for(home, vm)
     password = secrets.token_urlsafe(24)
     view_password = secrets.token_urlsafe(24)
-    args, env = stream(display, resolution(vm), port, password, view_password)
     # A viewer can disconnect without stopping the VM. In the other direction,
     # close access immediately when the VM exits, even if a viewer is still here.
     with ExitStack() as stack:
-        # Selkies owns input sockets in the shared runtime. A second server on
-        # another port could replace those sockets and duplicate the encoder.
-        lock = stack.enter_context((display.parent / "server.lock").open("a"))
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError("A video server is already sharing this display") from None
-        # Selkies can keep serving a blank screen after its external compositor
-        # is gone. Watch the actual private socket without requesting any frames.
-        wayland = stack.enter_context(socket.socket(socket.AF_UNIX))
-        wayland.settimeout(1)
-        wayland.connect(str(display))
-        server = stack.enter_context(owned(args, env))
+        server, wayland = stack.enter_context(backend(display, resolution(vm), port, password, view_password))
         poll, (guest, listener) = stack.enter_context(watch(int(vm["pid"]), server.pid))
         poll.register(wayland, select.POLLHUP | select.POLLERR)
         previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))

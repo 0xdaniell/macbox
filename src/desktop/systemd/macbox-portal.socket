@@ -1,0 +1,9 @@
+[Unit]
+Description=MacBox browser console (loopback only)
+
+[Socket]
+ListenStream=127.0.0.1:6081
+NoDelay=yes
+
+[Install]
+WantedBy=sockets.target

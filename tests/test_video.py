@@ -88,6 +88,18 @@ class Video(unittest.TestCase):
     def test_interrupted_boot_only_keeps_its_own_compositor(self):
         pidfile = self.home / "qemu.pid"
         self.assertIsNone(video.interrupted_boot(self.home, pidfile, self.display))
+
+    def test_display_during_exec(self):
+        vm = dict(state="running", pid=1)
+        data = b"WAYLAND_DISPLAY=" + bytes(self.display) + b"\0"
+        with patch.object(Path, "read_bytes", side_effect=[b"", data]):
+            self.assertEqual(video.display_for(self.home, vm), self.display)
+        with patch.object(Path, "read_bytes", side_effect=[b"WAYLAND_DISPLAY=/foreign", data]):
+            with self.assertRaises(ValueError):
+                video.display_for(self.home, vm)
+
+    def test_interrupted_boot_rejects_wrong_display_and_pid(self):
+        pidfile = self.home / "qemu.pid"
         guest = self.guest()
         pidfile.write_text(str(guest.pid))
         self.assertEqual(video.interrupted_boot(self.home, pidfile, self.display), guest.pid)

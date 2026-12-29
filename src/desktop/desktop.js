@@ -1,11 +1,24 @@
-import RFB from "/core/rfb.js";
-
 const byId = id => document.getElementById(id);
 const screen = byId("screen"), state = byId("state"), hint = byId("hint");
 const command = byId("command"), watch = byId("watch"), spotlight = byId("spotlight");
 const token = location.hash.slice(1);
-history.replaceState(null, "", location.pathname);
-let desktop, retry, held = false, viewOnly = false;
+const portal = location.protocol === "https:";
+const stages = {
+    kernel: ["Waiting for Linux", "MacBox needs Linux 7.3.9 or later. After reboot it will check storage and memory, then connect automatically."],
+    storage: ["Waiting for storage", "The host needs more physical disk space before the Mac can start."],
+    memory: ["Waiting for memory", "MacBox will check again when more memory is available."],
+    rights: ["Restore on hold", "Confirm that this host is licensed for macOS before installing."],
+    checking: ["Checking the host", "Checking the GPU, virtual machine and restore image…"],
+    restoring: ["Restoring macOS 27", "Keep this tab open to connect as soon as the screen is ready."],
+    starting: ["Starting macOS 27", "First boot can restart the Mac while it prepares the disk."],
+    suspended: ["Suspended", "Resume the saved Mac from the host."],
+    failed: ["Startup paused", "Check the MacBox recovery log on the host."],
+    ready: ["Display offline", "Waiting for the Mac to reconnect."],
+    waiting: ["Waiting for the host", "The desktop will connect automatically when it is ready."],
+};
+const recovery = portal && location.search === "?recovery";
+if (!portal) history.replaceState(null, "", location.pathname);
+let desktop, retry, checking = false, held = false, viewOnly = false;
 
 function release() {
     if (held) desktop.sendKey(0xffeb, "MetaLeft", false);
@@ -16,12 +29,48 @@ function buttons(online) {
     watch.disabled = !online;
     command.disabled = spotlight.disabled = !online || viewOnly;
 }
-function connect() {
+async function connect() {
     clearTimeout(retry);
-    if (desktop || document.hidden) return;
+    if (desktop || document.hidden || checking) return;
+    if (portal) {
+        checking = true;
+        let status;
+        try {
+            const response = await fetch("/status", {signal: AbortSignal.timeout(5000)});
+            if (response.ok) status = await response.json();
+        } catch { /* Atlas or its network may be restarting. */ }
+        checking = false;
+        if (document.hidden) return;
+        if (status?.video && !recovery) {
+            location.replace("/video/");
+            return;
+        }
+        if (!status?.online) {
+            screen.replaceChildren();
+            [state.textContent, hint.textContent] = stages[status?.stage] || stages.waiting;
+            hint.hidden = false;
+            retry = setTimeout(connect, ["restoring", "starting", "ready"].includes(status?.stage) ? 1500 : 10000);
+            return;
+        }
+    }
+    // A hardware video session and the waiting page never need the VNC module tree.
+    checking = true;
+    let RFB;
+    try {
+        RFB = (await import("/core/rfb.js")).default;
+    } catch {
+        state.textContent = "Display unavailable";
+        hint.textContent = "Reload this tab when the host is available.";
+        return;
+    } finally {
+        checking = false;
+    }
+    if (document.hidden) return;
     screen.replaceChildren();
-    desktop = new RFB(screen, "ws://" + location.host + "/screen", {wsProtocols: ["macbox." + token]});
+    const socket = (portal ? "wss://" : "ws://") + location.host + "/screen";
+    desktop = new RFB(screen, socket, {wsProtocols: [portal ? "macbox.serve" : "macbox." + token]});
     desktop.scaleViewport = true;
+    desktop.qualityLevel = 9;
     desktop.viewOnly = viewOnly;
     desktop.addEventListener("connect", () => {
         state.textContent = "Connected";
@@ -37,7 +86,9 @@ function connect() {
         delete state.dataset.live;
         state.textContent = "Disconnected";
         hint.hidden = false;
-        hint.textContent = "Waiting for the VM. If MacBox restarted, open the new private link.";
+        screen.replaceChildren();
+        hint.textContent = portal ? "Reconnecting to the Mac…" :
+            "Waiting for the VM. If MacBox restarted, open the new private link.";
         if (!document.hidden) retry = setTimeout(connect, 2000);
     });
 }
@@ -68,7 +119,7 @@ watch.onclick = () => {
 };
 byId("full").onclick = () => document.body.requestFullscreen();
 document.addEventListener("fullscreenchange", () => desktop?.focus());
-if (/^[a-zA-Z0-9_-]{43}$/.test(token)) {
+if (portal || /^[a-zA-Z0-9_-]{43}$/.test(token)) {
     // A connected VNC viewer asks QEMU to keep reading frames, even in a hidden tab.
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden) return connect();

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Locate the pinned launcher independently of any worktree or login environment.
+set -euo pipefail
+export MACBOX_DESKTOP_HOME="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+export MACBOX_REIMS_DIR="$MACBOX_DESKTOP_HOME/current"
+export MACBOX_DESKTOP_DISK_GIB="${MACBOX_DESKTOP_DISK_GIB:-192}"
+export LD_LIBRARY_PATH="$MACBOX_DESKTOP_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$MACBOX_DESKTOP_HOME/bin:$PATH"
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+exec "$MACBOX_DESKTOP_HOME/app/macbox" desktop "$@"

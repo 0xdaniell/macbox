@@ -9,6 +9,10 @@ description: Run a MacBox desktop on Linux. Use for the experimental macOS 27 br
 
 Run `macbox desktop plan` first. Check [the desktop guide](../../../docs/desktop.md) for host,
 license, kernel and storage constraints. Ask before changing host packages or the kernel.
+For a [managed desktop](../../../docs/recovery.md), use its pinned `$H/desktop` wrapper
+and check `$H/stage`, `$H/desktop plan` and `systemctl --user status macbox-recovery`.
+Let the service own restore and startup. A working portal can show a hold before the
+first boot. Check the actual guest with MCP before claiming desktop availability.
 On a suitable host use `macbox desktop` for browser access or `macbox desktop start` for an agent.
 Keep the private link out of logs. Attach an MCP client to `macbox desktop mcp` over stdio.
 It can act on the entire guest, including accounts signed in there. Use a dedicated guest

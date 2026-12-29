@@ -20,10 +20,10 @@ jobs:
       - name: Check launcher
         run: |
           bash -n macbox
-          node --check src/bench/desktop/watch.cjs
+          for script in src/bench/desktop/*.cjs; do node --check "$script"; done
+          bash -n src/desktop/systemd/desktop
           for recipe in src/bench/desktop/*.sh; do bash -n "$recipe"; done
           python3 -m compileall -q src/bench/desktop src/bench/apple
-          python3 -m unittest discover -s tests
       - name: Install desktop tools and browser test dependencies
         run: |
           sudo apt-get update -qq
@@ -34,4 +34,7 @@ jobs:
         run: |
           export NODE_PATH="$RUNNER_TEMP/test/node_modules"
           export CHROME="$(command -v google-chrome)"
+          wheel=("$RUNNER_TEMP"/desktop/reims-vgpu-*/websockets.whl)
+          PYTHONPATH="${wheel[0]}" python3 -m unittest discover -s tests
+          node --test tests/test_demo.cjs
           python3 tests/desktop-smoke.py "$RUNNER_TEMP"/desktop/reims-vgpu-*

@@ -21,7 +21,8 @@ NOTICE = ("Apple restricts macOS virtualization to qualifying Apple hardware. "
           "Review https://www.apple.com/legal/sla/docs/macOS27.pdf before installation.")
 ACTIONS = ("screenshot", "click", "move", "scroll", "drag", "key", "type", "find", "wait",
            "record", "send", "receive", "logs", "suspend", "show")
-COMMANDS = ("up", "video", "plan", "install", "verify", "doctor", "start", "web", "status", "stats", "stop", "mcp", *ACTIONS)
+COMMANDS = ("up", "video", "plan", "install", "verify", "doctor", "start", "web", "portal",
+            "recover", "release", "status", "stats", "stop", "mcp", *ACTIONS)
 
 
 def free_memory():
@@ -189,7 +190,7 @@ def lookup(ctl):
     return next((entry for entry in vms if entry["name"] == VM), None)
 
 
-def start(ctl, home, path, *, video=None, translator_gib=0):
+def start(ctl, home, path, *, video=None, translator_gib=0, ipsw=MACOS):
     vm = lookup(ctl)
     if vm and vm["state"] == "running":
         if not path.is_socket():
@@ -206,7 +207,7 @@ def start(ctl, home, path, *, video=None, translator_gib=0):
             raise ValueError("Too little available RAM for the VM, CPU translator and host. Free memory first.")
         ctl("doctor")
         args = [part for key, value in options.items() for part in ("--" + key, str(value))]
-        ctl("create", VM, "--ipsw", MACOS, *args)
+        ctl("create", VM, "--ipsw", ipsw, *args)
         vm = lookup(ctl)
         if not vm:
             raise ValueError("Restore returned without registering the VM")
@@ -249,9 +250,21 @@ def main():
         available = free_memory()
         options = resources(available, len(os.sched_getaffinity(0)))
         cpu = engine(release) if binary.exists() else "check after install"
+        managed = {}
+        if (home / "recovery.toml").exists():
+            import recovery
+            import tomllib
+            config = tomllib.loads((home / "recovery.toml").read_text())
+            try:
+                headroom = recovery.storage_budget(home, config)
+                managed["writable_before_limit_gib"] = round(headroom / recovery.GIB, 2)
+            except recovery.Hold as error:
+                managed["storage_hold"] = str(error)
+            managed["initial_restore_budget_gib"] = round(recovery.restore_budget() / recovery.GIB, 2)
+            managed["recovery_minimum_kernel"] = "7.3.9"
         print(json.dumps(dict(macos=MACOS, profile="vmapple-arm64",
                               host=platform.machine(), directory=str(home), available_ram_gib=available,
-                              **prerequisites(home),
+                              **prerequisites(home), **managed,
                               create=options,
                               translated_by=cpu, reims=str(release),
                               translator_reserve_gib=translator_memory(cpu),
@@ -268,9 +281,12 @@ def main():
     if cmd in ("up", "start", "video", "mcp"):
         # The upstream MCP server can start and resume VMs without going through start().
         check_kernel()
+        if (home / "recovery.toml").exists():
+            import recovery
+            recovery.kernel_ready()
         if advice := kernel_info()["kernel_advice"]:
             print(f"macbox desktop: {advice}", file=sys.stderr)
-    if cmd in ("up", "video", "web"):
+    if cmd in ("up", "video", "web", "portal"):
         port = int(os.getenv("MACBOX_DESKTOP_PORT", "6082"))
         if not 1024 <= port <= 65535:
             raise ValueError("MACBOX_DESKTOP_PORT must be 1024–65535")
@@ -290,7 +306,7 @@ def main():
                               stdin=subprocess.DEVNULL if arguments[0] == "doctor" else None,
                               stdout=subprocess.PIPE if capture else None, check=True).stdout
 
-    if cmd in ("up", "start", "install", "video"):
+    if cmd in ("up", "start", "install", "video", "recover", "release"):
         with (home / ".lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -298,6 +314,13 @@ def main():
                 raise ValueError("Another install or start is still in progress") from None
             if external and not binary.is_file():
                 raise ValueError(f"Missing reims-ctl in {release}/bin")
+            if cmd in ("recover", "release"):
+                import recovery
+                if cmd == "recover":
+                    recovery.run(ctl, home, release, env)
+                else:
+                    recovery.stop_owned(ctl, home)
+                return
             install.install(home, external)
             ctl("--version")
             cpu = engine(release)
@@ -307,8 +330,8 @@ def main():
             start(ctl, home, path, video=video, translator_gib=translator_memory(cpu))
             if cmd == "start":
                 return
-    if cmd in ("web", "up", "video"):
-        if not path.is_socket():
+    if cmd in ("web", "up", "video", "portal"):
+        if cmd != "portal" and not path.is_socket():
             raise ValueError("No display socket. Run 'macbox desktop start' first.")
         if video:
             video.serve(home, lookup(ctl), port)
@@ -317,8 +340,12 @@ def main():
         install.validate(tools, web_only=True)
         sys.path.insert(0, str(tools / "websockets.whl"))
         import browser
-        print("Open this private link. Ctrl-C closes access and leaves the VM running.", flush=True)
-        asyncio.run(browser.run(path, tools / "novnc", port))
+        if cmd != "portal":
+            print("Open this private link. Ctrl-C closes access and leaves the VM running.", flush=True)
+        if cmd == "portal" and os.getenv("MACBOX_SERVE_VIDEO") == "1":
+            from portal_video import PortalVideo
+            video = PortalVideo(home, lambda: lookup(ctl))
+        asyncio.run(browser.run(path, tools / "novnc", port, portal=cmd == "portal", video=video))
         return
     if not binary.is_file():
         raise ValueError("Run 'macbox desktop install' first")
@@ -332,6 +359,10 @@ def main():
         import stats
         print(json.dumps(stats.sample(lookup(ctl), int(args.args[0]) if args.args else 5)))
     elif cmd == "mcp":
+        if (home / "recovery.toml").exists():
+            vm = lookup(ctl)
+            if not vm or vm["state"] != "running":
+                raise ValueError("Wait for recovery to start the managed desktop before attaching MCP")
         os.execve(binary, [str(binary), "mcp-server", VM], env)
     elif cmd == "stop":
         ctl("stop", VM, "--timeout", "0")
