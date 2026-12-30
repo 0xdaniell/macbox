@@ -134,6 +134,7 @@ class NightlyFeed(unittest.TestCase):
         with patch.object(nightly, "urlopen", side_effect=[error, *self.replies()]) as fetch:
             self.assertEqual(nightly.inspect(), dict(tag=self.tag, name=self.name, url=self.url,
                                                      size=123, sha256="a"*64))
+        self.assertTrue(error.closed)
         self.assertEqual(fetch.call_args_list[2].args[0], f"{nightly.RELEASES}/download/{self.tag}/SHA256SUMS")
         request = fetch.call_args.args[0]
         self.assertEqual(request.full_url, self.url)
@@ -141,6 +142,7 @@ class NightlyFeed(unittest.TestCase):
 
     def test_other_http_errors_do_not_trigger_fallback(self):
         error = HTTPError("https://api.github.com", 403, "forbidden", {}, None)
+        self.addCleanup(error.close)
         with patch.object(nightly, "urlopen", side_effect=error) as fetch, self.assertRaises(HTTPError):
             nightly.inspect()
         fetch.assert_called_once()

@@ -72,6 +72,7 @@ def inspect(requested=None):
     except HTTPError as error:
         if error.code not in (403, 429) or error.headers.get("X-RateLimit-Remaining") != "0":
             raise
+        error.close()
         print("GitHub API quota exhausted. Checking the release feed and SHA256SUMS.", file=sys.stderr)
         return published(requested)
     return candidate(r for r in releases if requested in (None, r["tag_name"]))
