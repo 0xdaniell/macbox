@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.png">
-    <img src="docs/images/hero.svg" alt="A Mac desktop with a penguin tile, for Linux, on its corner. A pointer runs along the Dock, and windows open from it and shrink back into it" width="240">
+    <img src="docs/images/hero.svg" alt="A Mac desktop. A pointer runs along the Dock, and a folder window and a photo of a lake at sunset open from it and shrink back into it" width="240">
   </picture>
 </p>
 
