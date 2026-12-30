@@ -1,0 +1,49 @@
+{
+  "build": "27C47",
+  "executables": {
+    "Applications/DeviceHub.app/Contents/MacOS/DeviceHub": [
+      "macOS arm64"
+    ],
+    "Applications/Instruments.app/Contents/MacOS/Instruments": [
+      "macOS arm64"
+    ],
+    "Developer/Platforms/MacOSX.platform/Developer/Library/Xcode/Agents/xctest": [
+      "macOS x86_64",
+      "macOS arm64"
+    ],
+    "Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/xctest": [
+      "iOS Simulator x86_64",
+      "iOS Simulator arm64"
+    ],
+    "Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang": [
+      "macOS arm64"
+    ],
+    "Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/metal": [
+      "macOS arm64"
+    ],
+    "Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-driver": [
+      "macOS arm64"
+    ],
+    "Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend": [
+      "macOS arm64"
+    ],
+    "Developer/usr/bin/ibtool": [
+      "macOS arm64"
+    ],
+    "Developer/usr/bin/lldb": [
+      "macOS arm64"
+    ],
+    "Developer/usr/bin/xcodebuild": [
+      "macOS arm64"
+    ],
+    "MacOS/Xcode": [
+      "macOS arm64"
+    ],
+    "SharedFrameworks/XCBuild.framework/Versions/A/PlugIns/XCBBuildService.bundle/Contents/MacOS/XCBBuildService": [
+      "macOS arm64"
+    ]
+  },
+  "minimum_macos": "26.6",
+  "missing": [],
+  "version": "27.3"
+}

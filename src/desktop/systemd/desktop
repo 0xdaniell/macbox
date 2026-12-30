@@ -1,0 +1,27 @@
+#!/bin/bash
+# Locate the pinned launcher independently of any worktree or login environment.
+set -euo pipefail
+launcher="$(readlink -f "${BASH_SOURCE[0]}")"
+MACBOX_DESKTOP_HOME="${launcher%/*}"
+export MACBOX_DESKTOP_HOME
+export MACBOX_REIMS_DIR="$MACBOX_DESKTOP_HOME/current"
+export MACBOX_DESKTOP_DISK_GIB="${MACBOX_DESKTOP_DISK_GIB:-192}"
+export LD_LIBRARY_PATH="$MACBOX_DESKTOP_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$MACBOX_DESKTOP_HOME/bin:$PATH"
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+app="$MACBOX_DESKTOP_HOME/app"
+if [[ ${launcher##*/} == agent ]]; then
+    app="$MACBOX_DESKTOP_HOME/agent-app"
+    case ${1:-status} in
+        plan|status|stats|on|mcp|type-password|screenshot|record|logs|show|verify) ;;
+        *) echo 'Use MCP for input and managed shutdown.' >&2; exit 2 ;;
+    esac
+    if [[ $# == 0 ]]; then set -- status; fi
+elif [[ ${1:-} == portal && -x "$MACBOX_DESKTOP_HOME/portal-app/macbox" ]]; then
+    app="$MACBOX_DESKTOP_HOME/portal-app"
+fi
+if [[ ${1:-} == release ]] && ! grep -q '/macbox-recovery\.service$' /proc/self/cgroup; then
+    echo 'release is reserved for macbox-recovery.service shutdown. Use plan for installed versions.' >&2
+    exit 2
+fi
+exec "$app/macbox" desktop "$@"

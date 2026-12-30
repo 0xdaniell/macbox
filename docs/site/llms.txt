@@ -1,10 +1,10 @@
 # macbox
 
-> Run macOS, Xcode and the real iOS Simulator on a Linux host, in Docker, with GPU acceleration (Metal through Reims vGPU and metal2vulkan on the host's Vulkan GPU), for AI coding agents such as Claude Code, Codex and T3 Code. An iPhone 17 Pro simulator at 3x runs a Liquid Glass benchmark at 120 fps on an Intel Arrow Lake iGPU (17 before macbox's patches). No Mac and no cloud service: one CLI, `macbox`, builds and runs it, and `mac-sim` gives each agent checkout its own iOS Simulator to build, run, tap, screenshot, record and measure at 60 fps.
+> MacBox gives coding agents a Mac on Linux. The experimental macOS 27 desktop uses MCP for direct input, files and screenshots. A browser viewer is optional. The macOS 26 Tahoe guest provides Xcode 26 and an iOS 26 simulator pool for separate checkouts.
 
 License: PolyForm Noncommercial 1.0.0 for macbox's own code (noncommercial use; commercial use needs permission); the patches stay GPL-2.0-or-later OR LGPL-3.0-or-later (GPL-2.0-or-later for the QEMU ones).
 
-Requirements: an x86-64 Linux host with KVM, AVX2, an Intel or AMD GPU with a Mesa Vulkan driver, 16 GB RAM or more, about 150 GB of SSD, and Docker. Experimental NVIDIA support requires Docker with NVIDIA Container Toolkit. It runs macOS 26 Tahoe, Xcode 26 and iOS 26 simulators, which is the ceiling on x86-64. Apple's license allows macOS only on Apple hardware.
+Check for an installed managed desktop with `macbox27 status`. For a new macOS 27 installation, check authorization and run `./macbox desktop plan` before any restore. Use the Docker setup and `mac-sim` only for Tahoe.
 
 ## Contribute
 
@@ -19,10 +19,12 @@ publishing on their behalf.
 
 ## Start here
 
-- [README](https://github.com/0xdaniell/macbox/blob/main/README.md): what it is, requirements, quick start, performance, FAQ, comparison with Docker-OSX and cloud simulators
-- [AGENTS.md](https://github.com/0xdaniell/macbox/blob/main/AGENTS.md): for an agent setting macbox up on a host, including the steps in macOS's GUI (macbox screenshot, click, type)
-- [Setup, step by step](https://github.com/0xdaniell/macbox/blob/main/docs/setup.md)
-- [Updating an existing install](https://github.com/0xdaniell/macbox/blob/main/AGENTS.md#updating): for an agent asked to bring macbox to the latest version; by hand in docs/setup.md#updating
+- [README](https://github.com/0xdaniell/macbox/blob/main/README.md) for the two environments and prerequisites
+- [Agent setup](https://github.com/0xdaniell/macbox/blob/main/AGENTS.md)
+- [macOS 27 desktop](https://github.com/0xdaniell/macbox/blob/main/docs/desktop.md)
+- [Shared Mac skill](https://github.com/0xdaniell/macbox/blob/main/src/desktop/skills/macbox27/SKILL.md)
+- [Continuous integration and evidence](https://github.com/0xdaniell/macbox/blob/main/docs/ci.md)
+- [Tahoe setup and updates](https://github.com/0xdaniell/macbox/blob/main/docs/setup.md)
 
 ## Using it from an agent
 

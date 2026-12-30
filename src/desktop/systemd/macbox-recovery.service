@@ -1,0 +1,19 @@
+[Unit]
+Description=Check host and recover the MacBox desktop after login or reboot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@HOME@/desktop recover
+ExecStartPost=-@HOME@/notify
+ExecStop=@HOME@/desktop release
+SuccessExitStatus=78
+RestartForceExitStatus=75
+RestartSec=5min
+TimeoutStartSec=infinity
+TimeoutStopSec=120
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

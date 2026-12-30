@@ -118,11 +118,18 @@ class GuardForeign(unittest.TestCase):
 class KnobTimeout(unittest.TestCase):
     def test_timeout_kills_descendant_group(self):
         from macbench.runctx import shell_runner
+        class TrackedRun(Run):
+            def popen(self, *args, **kwargs):
+                self.last = super().popen(*args, **kwargs)
+                return self.last
+
         with tempfile.TemporaryDirectory() as d:
             marker = os.path.join(d, "marker")
-            run = Run(100)
+            run = TrackedRun(100)
             with self.assertRaises(subprocess.TimeoutExpired):
                 shell_runner(run, timeout=0.2)("(sleep 1; touch '%s') & wait" % marker)
+            for pipe in (run.last.stdout, run.last.stderr):
+                self.assertTrue(pipe is None or pipe.closed)
             time.sleep(1.2)
             self.assertFalse(os.path.exists(marker))
             run.cleanup()

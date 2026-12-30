@@ -1,5 +1,7 @@
 # How macbox fits together
 
+The macOS 27 [desktop architecture](desktop.md#architecture) uses a separate ARM64 VM. The rest of this page covers Tahoe.
+
 ```
 host (Linux, KVM, a Vulkan GPU)
 ├─ macbox (bash)  ── reads ~/.config/macbox/macbox.env, the environment over it

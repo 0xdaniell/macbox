@@ -1,0 +1,11 @@
+[Unit]
+Description=MacBox browser console for Tailscale Serve
+Requires=macbox-portal.socket
+After=macbox-portal.socket
+
+[Service]
+EnvironmentFile=@HOME@/portal.env
+Environment=MACBOX_DESKTOP_PORT=6081
+ExecStart=@HOME@/desktop portal
+NoNewPrivileges=yes
+UMask=0077

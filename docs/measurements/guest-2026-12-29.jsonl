@@ -1,0 +1,34 @@
+{"mode": "kvm", "cpus": 4, "boot_ms": 2328, "build_ms": 827, "edit_ms": 94, "run_ms": 9, "sql_ms": 58, "pss_mib": 549.5, "wall_ms": 3327, "cpu_ms": 5600}
+{"mode": "cold", "cpus": 4, "boot_ms": 2792, "build_ms": 2214, "edit_ms": 198, "run_ms": 17, "sql_ms": 130, "pss_mib": 742.5, "wall_ms": 5360, "cpu_ms": 11430, "store_mib": 15.1}
+{"mode": "warm", "cpus": 4, "boot_ms": 1998, "build_ms": 2103, "edit_ms": 197, "run_ms": 17, "sql_ms": 113, "pss_mib": 826.8, "wall_ms": 4443, "cpu_ms": 10370, "store_mib": 24.9}
+{"mode": "tcg", "cpus": 4, "boot_ms": 3467, "build_ms": 22294, "edit_ms": 1260, "run_ms": 126, "sql_ms": 800, "pss_mib": 696.1, "wall_ms": 27954, "cpu_ms": 78880}
+{"mode": "tcg", "cpus": 4, "boot_ms": 3731, "build_ms": 21055, "edit_ms": 1210, "run_ms": 122, "sql_ms": 879, "pss_mib": 696.2, "wall_ms": 27006, "cpu_ms": 75700}
+{"mode": "cold", "cpus": 4, "boot_ms": 2676, "build_ms": 2145, "edit_ms": 180, "run_ms": 14, "sql_ms": 124, "pss_mib": 755.4, "wall_ms": 5148, "cpu_ms": 11050, "store_mib": 17.6}
+{"mode": "warm", "cpus": 4, "boot_ms": 2845, "build_ms": 1999, "edit_ms": 199, "run_ms": 18, "sql_ms": 123, "pss_mib": 784.6, "wall_ms": 5195, "cpu_ms": 10790, "store_mib": 25.0}
+{"mode": "kvm", "cpus": 4, "boot_ms": 2789, "build_ms": 793, "edit_ms": 99, "run_ms": 8, "sql_ms": 61, "pss_mib": 545.3, "wall_ms": 3756, "cpu_ms": 5870}
+{"mode": "kvm", "cpus": 4, "boot_ms": 3104, "build_ms": 794, "edit_ms": 79, "run_ms": 7, "sql_ms": 49, "pss_mib": 552.5, "wall_ms": 4039, "cpu_ms": 6160}
+{"mode": "cold", "cpus": 4, "boot_ms": 2175, "build_ms": 2138, "edit_ms": 218, "run_ms": 19, "sql_ms": 140, "pss_mib": 812.4, "wall_ms": 4702, "cpu_ms": 10570, "store_mib": 17.7}
+{"mode": "warm", "cpus": 4, "boot_ms": 2552, "build_ms": 2075, "edit_ms": 204, "run_ms": 16, "sql_ms": 124, "pss_mib": 738.6, "wall_ms": 4978, "cpu_ms": 10650, "store_mib": 24.9}
+{"mode": "tcg", "cpus": 4, "boot_ms": 3911, "build_ms": 21434, "edit_ms": 1365, "run_ms": 125, "sql_ms": 829, "pss_mib": 697.7, "wall_ms": 27676, "cpu_ms": 78250}
+{"mode": "tcg", "cpus": 4, "boot_ms": 3270, "build_ms": 21967, "edit_ms": 1367, "run_ms": 128, "sql_ms": 834, "pss_mib": 702.2, "wall_ms": 27575, "cpu_ms": 79760}
+{"mode": "cold", "cpus": 4, "boot_ms": 2495, "build_ms": 2356, "edit_ms": 222, "run_ms": 21, "sql_ms": 129, "pss_mib": 797.0, "wall_ms": 5235, "cpu_ms": 11710, "store_mib": 1.2}
+{"mode": "warm", "cpus": 4, "boot_ms": 2550, "build_ms": 2102, "edit_ms": 218, "run_ms": 21, "sql_ms": 131, "pss_mib": 763.7, "wall_ms": 5030, "cpu_ms": 10880, "store_mib": 25.0}
+{"mode": "kvm", "cpus": 4, "boot_ms": 2542, "build_ms": 825, "edit_ms": 84, "run_ms": 7, "sql_ms": 60, "pss_mib": 547.9, "wall_ms": 3524, "cpu_ms": 5730}
+{"mode": "cold", "cpus": 2, "boot_ms": 3163, "build_ms": 3425, "edit_ms": 163, "run_ms": 13, "sql_ms": 112, "pss_mib": 706.6, "wall_ms": 6886, "cpu_ms": 10290, "store_mib": 17.7}
+{"mode": "warm", "cpus": 2, "boot_ms": 2401, "build_ms": 3408, "edit_ms": 178, "run_ms": 16, "sql_ms": 113, "pss_mib": 755.2, "wall_ms": 6124, "cpu_ms": 9540, "store_mib": 26.2}
+{"mode": "cold", "cpus": 6, "boot_ms": 2341, "build_ms": 2294, "edit_ms": 215, "run_ms": 17, "sql_ms": 126, "pss_mib": 819.3, "wall_ms": 5003, "cpu_ms": 11420, "store_mib": 25.0, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "warm", "cpus": 6, "boot_ms": 2467, "build_ms": 2141, "edit_ms": 202, "run_ms": 20, "sql_ms": 118, "pss_mib": 743.6, "wall_ms": 4956, "cpu_ms": 10880, "store_mib": 25.7, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "cold", "cpus": 8, "boot_ms": 2578, "build_ms": 2264, "edit_ms": 198, "run_ms": 17, "sql_ms": 116, "pss_mib": 812.3, "wall_ms": 5182, "cpu_ms": 11430, "store_mib": 0.0, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "warm", "cpus": 8, "boot_ms": 2654, "build_ms": 2345, "edit_ms": 209, "run_ms": 17, "sql_ms": 129, "pss_mib": 791.2, "wall_ms": 5364, "cpu_ms": 12000, "store_mib": 24.9, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "cold", "cpus": 8, "boot_ms": 2204, "build_ms": 2329, "edit_ms": 216, "run_ms": 16, "sql_ms": 123, "pss_mib": 839.1, "wall_ms": 4897, "cpu_ms": 11530, "store_mib": 25.0, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "warm", "cpus": 8, "boot_ms": 2173, "build_ms": 2317, "edit_ms": 217, "run_ms": 19, "sql_ms": 130, "pss_mib": 786.2, "wall_ms": 4865, "cpu_ms": 11340, "store_mib": 25.0, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "cold", "cpus": 6, "boot_ms": 2473, "build_ms": 2407, "edit_ms": 228, "run_ms": 26, "sql_ms": 128, "pss_mib": 794.7, "wall_ms": 5271, "cpu_ms": 12050, "store_mib": 23.6, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "warm", "cpus": 6, "boot_ms": 2325, "build_ms": 2500, "edit_ms": 226, "run_ms": 17, "sql_ms": 125, "pss_mib": 725.0, "wall_ms": 5202, "cpu_ms": 12070, "store_mib": 24.8, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "cold", "cpus": 2, "boot_ms": 2608, "build_ms": 3576, "edit_ms": 208, "run_ms": 13, "sql_ms": 116, "pss_mib": 738.5, "wall_ms": 6530, "cpu_ms": 10250, "store_mib": 0.4}
+{"mode": "warm", "cpus": 2, "boot_ms": 2497, "build_ms": 3517, "edit_ms": 188, "run_ms": 14, "sql_ms": 112, "pss_mib": 732.5, "wall_ms": 6336, "cpu_ms": 9950, "store_mib": 24.6}
+{"mode": "cold", "cpus": 6, "boot_ms": 3043, "build_ms": 2251, "edit_ms": 186, "run_ms": 15, "sql_ms": 127, "pss_mib": 802.6, "wall_ms": 5631, "cpu_ms": 12020, "store_mib": 17.5, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "warm", "cpus": 6, "boot_ms": 2886, "build_ms": 2097, "edit_ms": 214, "run_ms": 18, "sql_ms": 124, "pss_mib": 729.1, "wall_ms": 5349, "cpu_ms": 11010, "store_mib": 24.9, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "cold", "cpus": 2, "boot_ms": 2758, "build_ms": 3480, "edit_ms": 202, "run_ms": 15, "sql_ms": 111, "pss_mib": 726.3, "wall_ms": 6573, "cpu_ms": 10180, "store_mib": 17.7}
+{"mode": "warm", "cpus": 2, "boot_ms": 2197, "build_ms": 3417, "edit_ms": 201, "run_ms": 19, "sql_ms": 120, "pss_mib": 709.1, "wall_ms": 5961, "cpu_ms": 9580, "store_mib": 26.1}
+{"mode": "cold", "cpus": 8, "boot_ms": 2038, "build_ms": 2230, "edit_ms": 188, "run_ms": 17, "sql_ms": 131, "pss_mib": 801.9, "wall_ms": 4612, "cpu_ms": 10700, "store_mib": 0.0, "excluded": "guest kernel capped at 4 vCPUs"}
+{"mode": "warm", "cpus": 8, "boot_ms": 1940, "build_ms": 2177, "edit_ms": 200, "run_ms": 15, "sql_ms": 112, "pss_mib": 800.0, "wall_ms": 4453, "cpu_ms": 10390, "store_mib": 24.8, "excluded": "guest kernel capped at 4 vCPUs"}

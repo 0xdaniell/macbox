@@ -1,0 +1,41 @@
+name: Apple Silicon reference
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Apple Silicon runner
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
+  pull_request:
+    paths:
+      - src/bench/translation/**
+      - src/bench/apple/**
+      - .github/workflows/apple-reference.yml
+permissions:
+  contents: read
+concurrency:
+  group: apple-reference-${{ github.event.pull_request.number || github.ref }}-${{ inputs.image || 'xcode-27' }}
+  cancel-in-progress: true
+jobs:
+  apple-reference:
+    runs-on: ${{ inputs.image == 'macos-26' && 'macos-26' || 'xcode-27' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        id: checkout
+        with:
+          persist-credentials: false
+      - name: Check the selected Xcode and launch the Mac probe
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcodebuild -checkFirstLaunchStatus
+          time bash src/bench/apple/smoke.sh
+      - name: Build, edit and launch the Mac app with Xcode
+        run: python3 src/bench/apple/run.py --skip-metal --edits 3
+      - name: Run XCTest on an iPhone simulator
+        run: python3 src/bench/apple/simulator.py
+      - name: Verify identical ARM instructions and exercise Lua and SQLite
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: python3 src/bench/translation/reference.py

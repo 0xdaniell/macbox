@@ -229,12 +229,15 @@ class CmdKnob:
 
 def shell_runner(run, timeout=60):
     def run_cmd(cmd):
-        p = run.popen(["/bin/sh", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        p = run.popen(["/bin/sh", "-c", cmd], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         try:
             _, err = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             run.kill_children()
             raise
+        finally:
+            # communicate leaves the pipe open when its timeout expires.
+            p.stderr.close()
         if p.returncode != 0:
             raise RuntimeError("knob command failed (rc %d): %s" % (p.returncode, err.strip()[:120]))
     return run_cmd

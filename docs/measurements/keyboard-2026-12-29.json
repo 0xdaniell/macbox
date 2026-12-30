@@ -1,0 +1,42 @@
+{
+  "verified": true,
+  "checks": [
+    {
+      "label": "ready",
+      "width": 720,
+      "height": 400,
+      "changed": 0,
+      "disagree": 18,
+      "elapsed_ms": 389
+    },
+    {
+      "label": "browser",
+      "width": 720,
+      "height": 400,
+      "changed": 337,
+      "disagree": 0,
+      "elapsed_ms": 2786
+    },
+    {
+      "label": "mcp",
+      "width": 720,
+      "height": 400,
+      "changed": 223,
+      "disagree": 18,
+      "elapsed_ms": 3988
+    }
+  ],
+  "serial_echo": ">browser plus MacBox",
+  "video": {
+    "codec_name": "h264",
+    "width": 1280,
+    "height": 720,
+    "duration": "6.040000",
+    "nb_frames": "151",
+    "transitions_seconds": [
+      2.0,
+      3.5
+    ]
+  },
+  "mode": "qemu-keyboard-fixture"
+}

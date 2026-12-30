@@ -1,9 +1,26 @@
 ---
 name: macbox
-description: Set up and run macbox, which gives a Linux host a full macOS VM with GPU acceleration (Reims vGPU), Xcode, a pool of iOS Simulators and T3 Code's Device panel, in Docker. Use when the user wants the iOS Simulator, Xcode or macOS on Linux, iOS testing for coding agents without a Mac or a cloud service, a macOS VM with Metal, or Docker-OSX with GPU acceleration; and to start, stop, check or repair that VM (macbox up/down/status/doctor/next). For using the simulators once it's set up, read the simulators skill.
+description: Run a MacBox desktop on Linux. Use for the experimental macOS 27 browser and MCP desktop, or for the macOS 26 Docker VM with Metal, Xcode, iOS Simulators and T3 Code. Includes setup, control, troubleshooting and shutdown.
 ---
 
-# macbox
+# MacBox
+
+## macOS 27 desktop (experimental)
+
+Run `macbox desktop plan` first. Check [the desktop guide](../../../docs/desktop.md) for host,
+license, kernel and storage constraints. Ask before changing host packages or the kernel.
+For a [managed desktop](../../../docs/recovery.md), use its pinned `$H/desktop` wrapper
+and check `$H/stage`, `$H/desktop plan` and `systemctl --user status macbox-recovery`.
+Let the service own restore and startup. A working portal can show a hold before the
+first boot. Check the actual guest with MCP before claiming desktop availability.
+On a suitable host use `macbox desktop` for browser access or `macbox desktop start` for an agent.
+Keep the private link out of logs. Attach an MCP client to `macbox desktop mcp` over stdio.
+It can act on the entire guest, including accounts signed in there. Use a dedicated guest
+for automation. Coordinate input with anyone watching. Capture a screenshot before acting
+and verify the result after each step. `macbox desktop stats 10` samples QEMU for ten seconds.
+Only stop the VM when it is yours to stop. The commands below target a different VM.
+
+## macOS 26 Docker VM
 
 macbox runs macOS 26 in Docker on a Linux host, drawn with Metal on the host's own GPU. It is the
 Mac that `mac-sim` (the simulators skill) builds and runs iOS apps on.

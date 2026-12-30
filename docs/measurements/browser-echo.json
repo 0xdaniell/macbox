@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-29",
+  "host": "Core Ultra 7 265, Linux 7.0.0-48",
+  "guest": "x86 BIOS keyboard echo, QEMU TCG, VGA",
+  "browser": "Chrome Headless Shell 154.0.8037.57, loopback",
+  "viewer": "noVNC 1.7.0",
+  "keydown_to_canvas_ms": [39,30,28,30,30,31,31,30,30,31,32,31,31,31,30,30,29,29,30,29,30,30,32,30],
+  "bridge_static_sample_seconds": 5,
+  "bridge_static_cpu_ms": 4.97,
+  "bridge_static_pss_kib": 20969
+}

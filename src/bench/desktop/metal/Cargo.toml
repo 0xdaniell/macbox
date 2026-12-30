@@ -1,0 +1,9 @@
+[package]
+name = "macbox-metal-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["std", "loaded"] }
+metal2vulkan-runtime = { git = "https://github.com/steelbrain/metal2vulkan", rev = "b708b83fd279bdd1074c0431905e0cb5a9361824" }

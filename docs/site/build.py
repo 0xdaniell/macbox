@@ -65,7 +65,7 @@ def json_ld(page, guides):
         graph.append({
             "@type": "SoftwareSourceCode", "@id": absolute("/#software"), "name": NAME,
             "description": page["description"], "url": absolute("/"), "codeRepository": REPO_URL,
-            "programmingLanguage": ["Bash", "Python", "Swift"], "runtimePlatform": "Linux (x86-64, KVM, Docker)",
+            "programmingLanguage": ["Bash", "Python", "Swift"], "runtimePlatform": "Linux (x86-64, KVM)",
             "targetProduct": {"@type": "SoftwareApplication", "name": NAME, "operatingSystem": "Linux",
                               "applicationCategory": "DeveloperApplication"},
             "license": "https://polyformproject.org/licenses/noncommercial/1.0.0/",
@@ -297,7 +297,9 @@ def build():
 # ---- checks: run on every build, so a broken link or a command that doesn't exist fails CI ----
 
 def cli_commands(script):  # the subcommands a script's top-level `case` dispatches
-    found = re.findall(r"^  ([a-z0-9|-]+)\) ?", (ROOT / script).read_text(), flags=re.M)
+    text = (ROOT / script).read_text()
+    found = re.findall(r"^  ([a-z0-9|-]+)\) ?", text, flags=re.M)
+    found.extend(re.findall(r"^if \[\[ \$\{1:-\} == ([a-z0-9-]+) \]\]; then", text, flags=re.M))
     return {w for line in found for w in line.split("|")}
 
 
