@@ -16,8 +16,9 @@ import video
 
 SOCKET = "/video/api/websockets"
 SIGNAL = "/video/api/webrtc/signaling/"
+AV1 = "/video/av1/api/webrtc/signaling/"
 FALLBACK = "/video/ws/api/websockets"
-SOCKETS = (SOCKET, SIGNAL, FALLBACK)
+SOCKETS = (SOCKET, SIGNAL, AV1, FALLBACK)
 TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png",
          ".json": "application/json", ".html": "text/html"}
 
@@ -63,7 +64,7 @@ async def upstream(server, path, password, rtc=False):
 
 
 async def bridge(ws, server, path, password):
-    upstream_ws = await upstream(server, path, password, ws.request.path == SIGNAL)
+    upstream_ws = await upstream(server, path, password, ws.request.path in (SIGNAL, AV1))
 
     async def pump(source, target):
         async for data in source:
@@ -114,11 +115,13 @@ class PortalVideo:
                 return conn.respond(HTTPStatus.FORBIDDEN, "Use the private link")
             return None
         fallback = req.path.startswith("/video/ws/")
-        route = req.path.replace("/video/ws/", "/video/", 1) if fallback else req.path
+        route = re.sub(r"^/video/(av1|ws)/", "/video/", req.path)
         if route == "/video/?fullscreen=0":
             route = "/video/"
         if route == "/video/viewer.js":
             data, content_type = Path(__file__).with_name("viewer.js").read_bytes(), "text/javascript"
+        elif route == "/video/adaptive.js":
+            data, content_type = Path(__file__).with_name("adaptive.js").read_bytes(), "text/javascript"
         elif route == "/video/api/status":
             mode = "websockets" if fallback else "webrtc"
             data = ('{"current_mode":"%s","enable_dual_mode":false}' % mode).encode()
@@ -129,6 +132,8 @@ class PortalVideo:
             data, content_type = file.read_bytes(), TYPES[file.suffix]
             if route == "/video/":
                 script = b'<script src="/video/viewer.js"></script>'
+                if not fallback:
+                    script += b'<script src="/video/adaptive.js"></script>'
                 data = data.replace(b"</body>", script + b"</body>")
         else:
             return conn.respond(HTTPStatus.NOT_FOUND, "Not found")
@@ -162,7 +167,7 @@ class PortalVideo:
             try:
                 server, wayland = stack.enter_context(
                     video.backend(display, video.resolution(vm), path, password, secrets.token_urlsafe(32),
-                                  rtc=ws.request.path == SIGNAL))
+                                  rtc=ws.request.path in (SIGNAL, AV1), av1=ws.request.path == AV1))
                 loop = asyncio.get_running_loop()
                 gone = loop.create_future()
                 guest = os.pidfd_open(int(vm["pid"]))

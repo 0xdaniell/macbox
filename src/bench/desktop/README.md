@@ -56,6 +56,9 @@ python3 "$bench" "$RELEASE" selkies voxl --sdl
 for codec in h264 av1 vp9; do
   python3 "$bench" "$RELEASE" webrtc --sdl --codec "$codec" --kbps 5000
 done
+for codec in h264 av1; do
+  python3 "$bench" "$RELEASE" webrtc --sdl --codec "$codec" --adaptive
+done
 python3 "$bench" "$RELEASE" voxl --agents
 python3 "$bench" "$RELEASE" video
 ```
@@ -83,7 +86,17 @@ single requested codec. It checks the received codec and fails if the RTP
 source changes during a sample. `receivedBytes` counts the browser's inbound
 video payload and RTP headers, excluding signaling, transport overhead and
 other traffic. It includes a 1.35 s drain after each motion segment for the
-settled picture. Compare WebRTC byte counts only against the same fixture.
+settled picture. A separate `held` interval measures six more seconds on
+the last frame before keyboard input. The first key sample measures wake.
+Compare WebRTC byte counts only against the same fixture.
+
+`--adaptive` uses the portal's WebRTC encoder profile and runs the
+[viewer control script](../../desktop/adaptive.js) in Chromium. The fixture
+keeps the source resolution and refresh fixed, bypassing the portal login
+and resize paths. Compare against `--kbps 5000` for the previous H.264
+default and `--kbps 3500` for AV1 at the same ceiling. Verify the last
+frame and compare its PSNR along with the byte count. A frozen stream
+could otherwise look like an efficient one.
 The [viewer results](../../../docs/measurements/viewer-2026-12-30.md) include
 the separate checks on the live guest.
 

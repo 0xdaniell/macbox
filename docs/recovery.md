@@ -41,8 +41,7 @@ See the [measured portal costs](measurements/portal-2026-12-29.md).
    without external STUN or TURN. If no video arrives in 12 seconds the
    browser switches to video over WebSocket. Open `/video/ws/` to use it
    immediately, or append `?recovery` to the root URL for VNC.
-   Hiding a tab drops the
-   transport. The encoder stops after disconnect. With no open connection
+   Hiding a tab drops the transport. The encoder stops after disconnect. With no open connection
    and 20–40 seconds without requests the Python service exits. The socket
    stays with systemd. Stopping a viewer does not stop the guest.
 
@@ -50,10 +49,32 @@ The video fills the tab and requests fullscreen automatically when permitted,
 otherwise on the first click or key. Escape exits. Append `?fullscreen=0` to
 stay windowed. The viewer sends the viewport size in physical pixels as it
 changes, including display scaling. The portal requests the measured refresh
-rate within 30–120 FPS, starting at 60, with a 5 Mbit/s video target. This is
-neither a traffic cap nor a guarantee of the guest frame rate. Verify the
-negotiated codec and dimensions in the service log and check the guest display
-independently. The standalone loopback viewer keeps its own settings.
+rate within 30–120 FPS, starting at 60. Verify the negotiated codec and
+dimensions in the service log and check the guest display independently.
+
+WebRTC defaults to H.264. Its target is 3.5 Mbit/s below 1.4 million
+physical pixels, 4.5 below 2.3 million and 5 above that. A stable resize
+updates the target after 750 ms. The browser's data saver requests 2.5.
+Selkies can lower the target as congestion builds. Actual traffic can exceed
+the target. The WebSocket fallback keeps its 5 Mbit/s setting and the
+standalone loopback viewer keeps its own settings.
+
+In browsers with video frame callbacks, Turbo gives the first picture
+time to settle, then switches to sending changes only. After sustained
+motion stops the viewer requests 1.05 seconds of continuous video to refine
+text. If three consecutive frames arrive more than 100 ms after capture,
+the next 8.5 seconds use a longer settling window. The viewer waits 400 ms
+for motion to stop and sends for up to 5.1 seconds to let the encoder recover.
+Browsers without capture timestamps use the shorter window. Input stays
+connected. A clock, caret or animation can still generate frames.
+
+Open `/video/av1/` to try AV1 for a session. The target is 3.5 Mbit/s
+or 2.5 with data saver. In a Selkies 2.1.0 virtual environment the AV1
+worker doubles the packet pacing factor to drain large frames faster.
+Congestion feedback stays on. Other installations keep upstream pacing.
+If AV1 is unavailable or fails to start within 12 seconds the viewer
+tries H.264. Returning after hiding the tab uses the default route.
+See the [local comparisons](measurements/viewer-2026-12-30.md#adaptive-streaming).
 
 ## Set up a private host
 

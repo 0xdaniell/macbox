@@ -79,6 +79,14 @@ class Portal(unittest.IsolatedAsyncioTestCase):
         page = self.request("/video/")
         self.assertNotIn(b'href="/?recovery"', page.body)
         self.assertIn(b'src="/video/viewer.js"', page.body)
+        self.assertIn(b'src="/video/adaptive.js"', page.body)
+        self.assertNotIn(b'adaptive.js', self.request("/video/ws/").body)
+        self.assertEqual(self.request("/video/av1/?fullscreen=0").body, page.body)
+        self.assertIn(b'video_streaming_mode', self.request("/video/adaptive.js").body)
+        self.assertEqual(self.request("/video/av1/api/status").body, self.request("/video/api/status").body)
+        self.assertEqual(self.request("/video/av1/api/turn").body, b'{"iceServers":[]}')
+        self.assertEqual(self.request("/video/av1/assets/app.js").body, b"OK")
+        self.assertEqual(self.request("/video/av1/api/websockets").status, HTTPStatus.NOT_FOUND)
         self.assertIn(b'visibilitychange', self.request("/video/viewer.js").body)
         self.assertEqual(page.headers["Content-Length"], str(len(page.body)))
         self.assertIn("wss://desktop.example.ts.net:8765", page.headers["Content-Security-Policy"])
@@ -92,7 +100,7 @@ class Portal(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.request("/video/api/turn").body, b'{"iceServers":[]}')
         self.assertEqual(self.request("/video/ws/assets/app.js").body, b"OK")
         self.assertEqual(self.request("/video/?fullscreen=0").body, page.body)
-        self.assertEqual(self.request("/video/ws/?fullscreen=0").body, page.body)
+        self.assertEqual(self.request("/video/ws/?fullscreen=0").body, self.request("/video/ws/").body)
         self.assertIn(b'requestFullscreen', self.request("/video/viewer.js").body)
         for path in ("../vm.toml", "assets/../vm.toml", "assets/secrets.js", "api/switch", "api/command",
                      "api/upload", "api/files/", "api/tokens", "api/websockets?token=foo", "api/webrtc/signaling"):
@@ -125,6 +133,27 @@ class Portal(unittest.IsolatedAsyncioTestCase):
         self.assertIn("--mode=webrtc", args)
         self.assertIn("--rtc-config-json=private.json", args)
         self.assertIn("--webrtc-ice-lite=true", args)
+        self.assertIn("--video-bitrate=4500,1500-5000", args)
+        self.assertIn("--video-streaming-mode=true", args)
+        self.assertIn("--encoder=h264enc", args)
+
+    def test_av1_pacing_only_in_its_own_worker(self):
+        path = self.home / "portal.sock"
+        (self.home / "bin").mkdir()
+        (self.home / "bin/python").symlink_to(sys.executable)
+        with patch.object(video, "video_venv", return_value=self.home):
+            for rtc, av1 in ((False, False), (True, False), (True, True)):
+                args, _ = video.stream(self.home / "wayland-1", "1280x800", path, "temporary",
+                                       rtc_config="private.json" if rtc else None, av1=av1)
+                self.assertEqual(sum(a.startswith("--video-bitrate=") for a in args), 1)
+                self.assertEqual("--webrtc-pacer=true|locked" in args, rtc)
+                if av1:
+                    self.assertEqual(args[:2], [str(self.home / "bin/python"), "-IB"])
+                    self.assertEqual(Path(args[2]).name, "av1.py")
+                    self.assertIn("--encoder=av1enc", args)
+                    self.assertIn("--video-bitrate=3500,1500-3500", args)
+                else:
+                    self.assertEqual(args[0], "selkies")
 
     def test_socket_needs_serve_and_exact_origin(self):
         for path in portal_video.SOCKETS:

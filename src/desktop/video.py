@@ -216,7 +216,19 @@ def display_for(home, vm):
     raise ValueError("VM started without video. Use 'desktop web' or stop it before switching.")
 
 
-def stream(display, size, port, password, view_password="", *, rtc_config=None):
+def rtc_profile(args, av1):
+    if av1:
+        if prefix := video_venv():
+            python = prefix / "bin/python"
+            if os.access(python, os.X_OK):
+                args[:1] = [str(python), "-IB", str(Path(__file__).with_name("av1.py"))]
+        args.extend(["--encoder=av1enc", "--video-bitrate=3500,1500-3500"])
+    else:
+        args.extend(["--encoder=h264enc", "--video-bitrate=4500,1500-5000"])
+    args.extend(["--video-streaming-mode=true", "--webrtc-pacer=true|locked"])
+
+
+def stream(display, size, port, password, view_password="", *, rtc_config=None, av1=False):
     width, height = size.split("x")
     # A portal owns a private Unix socket. Only the standalone CLI needs TCP.
     local = isinstance(port, Path)
@@ -255,11 +267,8 @@ def stream(display, size, port, password, view_password="", *, rtc_config=None):
     if local:
         args.extend([
             "--framerate=60,30-120",
-            "--video-bitrate=5000-5000",
-            "--encoder=h264enc,av1enc,vp9enc,h265enc",
             "--rate-control-mode=cbr",
             "--video-paintover-crf=5-5",
-            "--video-streaming-mode=true|locked",
             "--video-paintover-burst-frames=12-12",
             "--use-cpu=false|locked",
             "--video-fullcolor=false|locked",
@@ -273,6 +282,10 @@ def stream(display, size, port, password, view_password="", *, rtc_config=None):
         ])
         if rtc_config:
             args.extend(["--mode=webrtc", "--webrtc-ice-lite=true", f"--rtc-config-json={rtc_config}"])
+            rtc_profile(args, av1)
+        else:
+            args.extend(["--encoder=h264enc,av1enc,vp9enc,h265enc", "--video-bitrate=5000-5000",
+                         "--video-streaming-mode=true|locked"])
     else:
         args.extend(["--framerate=60,8-60", "--video-bitrate=8000,500-100000",
                      "--manual-resolution=true", f"--manual-width={width}", f"--manual-height={height}",
@@ -285,13 +298,19 @@ def stream(display, size, port, password, view_password="", *, rtc_config=None):
     return args, env
 
 
-def web_root():
+def video_venv():
     if executable := shutil.which("selkies"):
         prefix = Path(executable).resolve().parent.parent
         if (prefix / "pyvenv.cfg").is_file():
-            pages = list((prefix / "lib").glob("python*/site-packages/selkies/selkies_web/index.html"))
-            if len(pages) == 1 and pages[0].is_file():
-                return pages[0].parent
+            return prefix
+    return None
+
+
+def web_root():
+    if prefix := video_venv():
+        pages = list((prefix / "lib").glob("python*/site-packages/selkies/selkies_web/index.html"))
+        if len(pages) == 1 and pages[0].is_file():
+            return pages[0].parent
     return None
 
 
@@ -316,7 +335,7 @@ def owns_listener(pid, port):
 
 
 @contextmanager
-def backend(display, size, port, password, view_password, *, rtc=False):
+def backend(display, size, port, password, view_password, *, rtc=False, av1=False):
     # Selkies owns input sockets in the shared runtime. A second server on
     # another port could replace those sockets and duplicate the encoder.
     with (display.parent / "server.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as wayland:
@@ -335,7 +354,7 @@ def backend(display, size, port, password, view_password, *, rtc=False):
                 config.write(b'{"iceServers":[]}')
                 config.flush()
             args, env = stream(display, size, port, password, view_password,
-                               rtc_config=config.name if config else None)
+                               rtc_config=config.name if config else None, av1=av1)
             server = stack.enter_context(owned(args, env))
             yield server, wayland
 

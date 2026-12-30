@@ -214,10 +214,15 @@ def trial(args, mode, stack):
             command.extend([
                 "--mode=webrtc", "--webrtc-ice-lite=true", f"--rtc-config-json={config}",
                 "--enable-dual-mode=false", "--ui-show-sidebar=false", "--framerate=60-60",
-                f"--encoder={args.codec}enc", f"--video-bitrate={args.kbps}-{args.kbps}",
-                "--video-streaming-mode=true|locked", "--video-paintover-crf=5-5",
+                "--video-paintover-crf=5-5", "--video-paintover-burst-frames=12-12",
                 "--use-browser-cursors=true|locked", "--force-aligned-resolution=false|locked",
             ])
+            if args.adaptive:
+                video.rtc_profile(command, args.codec == "av1")
+                env["MACBOX_ADAPTIVE_JS"] = str(REPO / "src/desktop/adaptive.js")
+            else:
+                command.extend([f"--encoder={args.codec}enc", f"--video-bitrate={args.kbps}-{args.kbps}",
+                                "--video-streaming-mode=true|locked"])
         server = spawn(command, **settings)
 
     def online():
@@ -248,7 +253,10 @@ def trial(args, mode, stack):
         if mode == "webrtc":
             if record.get("codec", args.codec).lower() != args.codec:
                 raise ValueError(f"Requested {args.codec}, received {record['codec']}")
-            record["target_kbps"] = args.kbps
+            if args.adaptive:
+                record["adaptive"] = True
+            else:
+                record["target_kbps"] = args.kbps
         print(json.dumps(record), flush=True)
 
 
@@ -321,10 +329,14 @@ def main():
     parser.add_argument("release", type=Path, help="installed MacBox release directory")
     parser.add_argument("modes", nargs="+", choices=["novnc", "selkies", "webrtc", "voxl", "video"])
     parser.add_argument("--codec", choices=["h264", "av1", "vp9", "h265"], default="h264", help="WebRTC only")
-    parser.add_argument("--kbps", type=int, default=5000, help="WebRTC target video rate")
+    rate = parser.add_mutually_exclusive_group()
+    rate.add_argument("--kbps", type=int, default=5000, help="WebRTC target video rate")
+    rate.add_argument("--adaptive", action="store_true", help="exercise the portal's WebRTC settings")
     parser.add_argument("--sdl", action="store_true", help="bypass QEMU's VGA refresh loop")
     parser.add_argument("--agents", action="store_true", help="test Cua and Reims on the X11 fixture")
     args = parser.parse_args()
+    if args.adaptive and (args.modes != ["webrtc"] or args.codec not in ("h264", "av1")):
+        parser.error("--adaptive requires webrtc with h264 or av1")
     if not 500 <= args.kbps <= 100000:
         parser.error("WebRTC target must be between 500 and 100000 kbit/s")
     args.release = args.release.resolve()

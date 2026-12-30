@@ -3,7 +3,8 @@
     const suffix = embedded ? "?fullscreen=0" : "";
     const root = document.documentElement;
     const enter = root.requestFullscreen || root.webkitRequestFullscreen;
-    const fallback = () => location.replace("/video/ws/" + suffix);
+    const av1 = location.pathname === "/video/av1/";
+    const fallback = () => location.replace((av1 ? "/video/" : "/video/ws/") + suffix);
 
     function leaveIfHidden() {
         if (document.hidden) location.replace("/" + suffix);
@@ -38,8 +39,12 @@
         }
     } catch {}
 
-    if (location.pathname === "/video/") {
+    if (av1 || location.pathname === "/video/") {
         if (!window.RTCPeerConnection) return fallback();
+        if (av1 && window.RTCRtpReceiver?.getCapabilities) {
+            const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs;
+            if (codecs && !codecs.some(c => c.mimeType.toLowerCase() === "video/av1")) return fallback();
+        }
         const timer = setTimeout(() => {
             if (!document.hidden && ![...document.querySelectorAll("video")].some(v => v.videoWidth)) fallback();
         }, 12000);

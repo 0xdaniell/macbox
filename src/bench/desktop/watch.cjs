@@ -102,6 +102,7 @@ async function measure() {
             const httpCredentials = secret ? { username: "macbox", password: secret } : undefined;
             const p = await browser.newPage({ httpCredentials, viewport: { width: 1280, height: 880 } });
             if (mode === "webrtc") await p.addInitScript(trackVideo);
+            if (process.env.MACBOX_ADAPTIVE_JS) await p.addInitScript({path: process.env.MACBOX_ADAPTIVE_JS});
             await p.goto(url);
             if (mode === "webrtc") {
                 await p.waitForFunction(() =>
@@ -250,6 +251,11 @@ async function benchmark(p) {
             }),
         );
         first = end;
+    }
+    if (rtc) {
+        const held = await network(), before = stats();
+        await p.waitForTimeout(6000);
+        console.log(JSON.stringify({mode, load: "held", ...resources(before), ...await received(held)}));
     }
     const keys = [];
     for (let i = 0; i < 20; i++) {
