@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.png">
-    <img src="docs/images/hero.svg" alt="A Mac desktop with an iPhone beside it. A pointer runs along the Dock, where a folder window and a photo of a lake at sunset open and shrink back, and the iPhone opens its weather app" width="280">
+    <img src="docs/images/hero.svg" alt="A Mac desktop with an iPhone beside it. In Safari, the website of a weather app called Nimbus scrolls, shrinks into the Dock and opens again, while the iPhone runs the app itself and switches from today's forecast to a list of cities" width="340">
   </picture>
 </p>
 
