@@ -142,6 +142,12 @@ class Portal(unittest.IsolatedAsyncioTestCase):
         (self.home / "bin").mkdir()
         (self.home / "bin/python").symlink_to(sys.executable)
         with patch.object(video, "video_venv", return_value=self.home):
+            args, _ = video.stream(self.home / "wayland-1", "1280x800", path, "temporary",
+                                   rtc_config="private.json", av1=True)
+            self.assertEqual(args[0], "selkies")
+            pacer = self.home / "lib/python3.13/site-packages/selkies/webrtc/pacer.py"
+            pacer.parent.mkdir(parents=True)
+            pacer.touch()
             for rtc, av1 in ((False, False), (True, False), (True, True)):
                 args, _ = video.stream(self.home / "wayland-1", "1280x800", path, "temporary",
                                        rtc_config="private.json" if rtc else None, av1=av1)

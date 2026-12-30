@@ -1,4 +1,5 @@
 (() => {
+    window.__SELKIES_DEFER_INITIALIZATION = true;
     const embedded = new URLSearchParams(location.search).get("fullscreen") === "0";
     const suffix = embedded ? "?fullscreen=0" : "";
     const root = document.documentElement;

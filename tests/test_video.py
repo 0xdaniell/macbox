@@ -16,9 +16,28 @@ from unittest.mock import patch
 DESKTOP = Path(__file__).resolve().parents[1] / "src/desktop"
 sys.path.insert(0, str(DESKTOP))
 import video
+import prepare_video
 
 
 class Video(unittest.TestCase):
+    def test_export_embedded_client_for_the_private_portal(self):
+        files = {
+            "index.html": b'<script>window.__SELKIES_DEFER_INITIALIZATION=!0</script>'
+                          b'<script src="selkies-core.js"></script><script src="./assets/main-abcdefgh.js"></script>',
+            "assets/main-abcdefgh.js": b'import "./second-12345678.js"',
+            "assets/second-12345678.js": b'import "./main-abcdefgh.js"',
+            "selkies-core.js": b"core",
+        }
+        target = self.home / "share/macbox/viewer"
+        with patch.object(prepare_video, "read", side_effect=lambda _, item: files.get(item, b"icon")):
+            prepare_video.export(None, target)
+        self.assertNotIn(b"<script>", (target / "index.html").read_bytes())
+        self.assertTrue((target / "assets/second-12345678.js").is_file())
+        with patch.object(video, "video_venv", return_value=self.home):
+            self.assertEqual(video.web_root(), target)
+            args, _ = video.stream(self.display, "1280x800", 6082, "control")
+            self.assertFalse(any(arg.startswith("--web-root") for arg in args))
+
     def setUp(self):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)

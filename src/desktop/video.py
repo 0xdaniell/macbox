@@ -218,7 +218,7 @@ def display_for(home, vm):
 
 def rtc_profile(args, av1):
     if av1:
-        if prefix := video_venv():
+        if (prefix := video_venv()) and list(prefix.glob("lib/python*/site-packages/selkies/webrtc/pacer.py")):
             python = prefix / "bin/python"
             if os.access(python, os.X_OK):
                 args[:1] = [str(python), "-IB", str(Path(__file__).with_name("av1.py"))]
@@ -293,7 +293,7 @@ def stream(display, size, port, password, view_password="", *, rtc_config=None, 
     # In a private virtualenv the packaged UI is already a directory. Selkies
     # otherwise copies all its assets into a new temporary tree on every start.
     # Leave packed installs or ambiguous layouts to Selkies' own loader.
-    if root := web_root():
+    if (root := web_root()) and not (root / "selkies-core.js").exists():
         args.append(f"--web-root={root}")
     return args, env
 
@@ -308,6 +308,9 @@ def video_venv():
 
 def web_root():
     if prefix := video_venv():
+        client = prefix / "share/macbox/viewer"
+        if (client / "index.html").is_file():
+            return client
         pages = list((prefix / "lib").glob("python*/site-packages/selkies/selkies_web/index.html"))
         if len(pages) == 1 and pages[0].is_file():
             return pages[0].parent

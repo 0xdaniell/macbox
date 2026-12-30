@@ -36,7 +36,7 @@ jobs:
           # The pinned QEMU links both audio clients even with guest audio disabled.
           sudo apt-get install -y --no-install-recommends libfdt1 libslirp0 libspice-server1 \
             libpulse0 libpipewire-0.3-0t64 libasound2t64 libgtk-3-0t64 libgbm1 libusb-1.0-0
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/test" playwright-core@1.58.2
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/test" playwright-core@1.66.1
           MACBOX_DESKTOP_HOME="$RUNNER_TEMP/desktop" ./macbox desktop install
           for target in aarch64 x86_64; do
             "$RUNNER_TEMP"/desktop/reims-vgpu-*/qemu/bin/qemu-system-"$target" --version

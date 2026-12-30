@@ -91,7 +91,7 @@ class PortalVideo:
             for file in (root / "assets").glob("*"):
                 if file.suffix in (".css", ".js") and file.is_file() and not file.is_symlink():
                     self.assets["/video/assets/" + file.name] = file
-            for name in ("icon.png", "icon-512.png", "manifest.json"):
+            for name in ("icon.png", "icon-512.png", "manifest.json", "selkies-core.js"):
                 file = root / name
                 if file.is_file() and not file.is_symlink():
                     self.assets["/video/" + name] = file

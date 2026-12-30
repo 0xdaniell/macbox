@@ -13,7 +13,7 @@ port. The VGA guest has no OS, network or Reims GPU. Its keyboard accepts W.
   name. Both QEMU executables need their runtime libraries.
 - Python 3.12+, a C compiler, ImageMagick `convert`, `ss` and a mounted `/proc`.
   For the separate native producer install SDL2 headers and pkg-config.
-- For browser runs, Node 22 or later with `playwright-core@1.58.2` on the module path.
+- For browser runs, Node 22 or later with `playwright-core@1.66.1` on the module path.
   Set `CHROME` to an absolute Chromium executable. We used Headless Shell 154.0.8037.57.
 - For Selkies use the [video setup](../../../docs/desktop.md#optional-hardware-video)
   with Sway and Selkies on PATH. The experiment used Sway 1.11, Selkies 2.1.0,
