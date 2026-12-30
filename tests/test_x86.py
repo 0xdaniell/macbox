@@ -10,6 +10,7 @@ import unittest
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/bench/desktop"))
+import x86_build
 import x86_xcode as xcode
 
 
@@ -48,6 +49,11 @@ def xip(contents):
 
 
 class Xcode(unittest.TestCase):
+    def test_cross_build_includes_the_library_and_executable(self):
+        sources = x86_build.SOURCES["MacBoxProbe"]
+        self.assertEqual({path.parent.name for path in sources}, {"DocumentIndex", "MacBoxProbe"})
+        self.assertTrue(all(path.is_file() for path in sources))
+
     def test_archive_agrees_with_bundle_and_distinguishes_simulator(self):
         info = {"LSMinimumSystemVersion": "26.6", "CFBundleShortVersionString": "27.3"}
         sim = "Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/xctest"

@@ -105,9 +105,17 @@ Here is the tested Python package pair. Use a private environment and put its
 
 ```sh
 uv venv --python 3.13 "${MACBOX_DESKTOP_HOME:?Set a private desktop directory}/video-tools"
-uv pip install --python "$MACBOX_DESKTOP_HOME/video-tools/bin/python" selkies==2.1.0 pixelflux==2.2.1
-PATH="$MACBOX_DESKTOP_HOME/video-tools/bin:$PATH" ./macbox desktop video
+uv pip install --python "$MACBOX_DESKTOP_HOME/video-tools/bin/python" selkies==2.3.2 pixelflux==2.3.2
+export PATH="$MACBOX_DESKTOP_HOME/video-tools/bin:$PATH"
+python3 src/desktop/prepare_video.py
+./macbox desktop video
 ```
+
+Use a fresh virtual environment for each version. The preparation command is only
+needed for the managed portal. It starts Selkies on a private Unix socket, saves
+the embedded viewer under the environment and exits. This lets the portal serve
+a page before a viewer connects to the encoder. The separate 2.1.0 Python
+distribution continues to use its installed client.
 
 Start with a stopped VM and one fixed, even-sized display. The launcher creates a private headless Sway
 session and requests a borderless Reims window for this boot only. Selkies requests
@@ -128,15 +136,19 @@ boot into video mode. The ordinary `web` command remains available for recovery.
 - The [launcher](../src/desktop/main.py) runs Reims and QEMU on Linux directly. Ambrosia
   firmware boots the guest in QEMU's vmapple machine. Reims translates guest graphics to
   Vulkan. The default launch skips Docker, the compositor, video encoder and simulator pool.
-- On compatible ARM64 hosts, Reims can use KVM. On Intel and AMD, the pinned
-  [weekly build](https://github.com/steelbrain/reims-vgpu/releases/tag/2026-12-28.5b25cbd)
-  uses QEMU TCG to translate ARM64 instructions. The December 29 nightly we inspected also
-  lacked Rootstock. For testing an alternative full Reims distribution,
-  `MACBOX_REIMS_DIR` selects its root with `bin/reims-ctl` and `qemu/bin`. The regular
-  installer still supplies the web assets. Check `desktop show` for the guest's actual engine.
-  Never substitute the CPU-only benchmark binary for a desktop build. [Upstream lists](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/using-reims-ctl.md#L87-L99)
-  the December 30 nightly and January 4 weekly as the first intended to bundle Rootstock.
-  Test for it at runtime. It also has a persistent translated-code cache and needs extra RAM.
+- On compatible ARM64 hosts, Reims can use KVM. On x86-64, a fresh install
+  prefers the [December 30 Reims nightly](https://github.com/steelbrain/reims-vgpu/releases/tag/nightly-2026-12-30.383581f)
+  and replaces its beta 5.1 monitor with [Rootstock beta 7](https://github.com/steelbrain/rootstock/releases/tag/v0.1.0-beta.7)
+  in a temporary directory. MacBox checks both archives by SHA-256. The pair
+  passed monitor ABI 8, doctor and [disposable guest checks](measurements/release-2026-12-31.md).
+  Rootstock is experimental. Check `desktop verify` and the running engine with `desktop stats 10`.
+- Upstream retires nightlies. If this Reims download returns HTTP 404, the
+  installer announces the [December 28 weekly](https://github.com/steelbrain/reims-vgpu/releases/tag/2026-12-28.5b25cbd)
+  and installs it with slower TCG. Other errors, including mismatched digests,
+  stop the installation. A cached weekly is reused. To run the exact configuration
+  tested on macOS, use the [source build](../src/bench/desktop/reims-source.md)
+  with `--low-memory` and set `MACBOX_REIMS_DIR` to its root. The installer still
+  supplies web assets. Keep the old build until after a clean shutdown and test boot.
 - Keep the Intel guest as the fallback. [Reims reports](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/install.md#L7-L11)
   one x86 macOS 27 desktop on Windows with AMD graphics. This leaves the Linux Intel
   path unproven. An application compatibility layer cannot test the installed OS, boot
@@ -167,8 +179,7 @@ boot into video mode. The ordinary `web` command remains available for recovery.
 
 ### Source and nightly validation on x86-64
 
-Use the [source build](../src/bench/desktop/reims-source.md) to reproduce the pinned
-combination. To evaluate a published nightly, start with the [release listing](https://github.com/steelbrain/reims-vgpu/releases)
+Use the [source build](../src/bench/desktop/reims-source.md) for the patched QEMU and beta 7 monitor. To evaluate a published nightly, start with the [release listing](https://github.com/steelbrain/reims-vgpu/releases)
 and compare its Linux x86-64 artifact and digest with the metadata printed below.
 If the GitHub API quota runs out, the checker reads the official release feed,
 matches the exact archive in that tag's `SHA256SUMS` and requests one byte to
@@ -237,6 +248,12 @@ An agent without MCP can also use the CLI.
 ```
 
 ## Evidence
+
+The [December 31 measurements](measurements/release-2026-12-31.md) cover
+the current installer, CPU workloads, hardware video and the running Mac.
+See [Xcode and XCTest](ci.md#rootstock-beta-7) for application timings.
+
+### December 29 baseline
 
 On 2026-12-29 the test host ran Linux 7.0.0-48 on a Core Ultra 7 265 with an Intel iGPU.
 The kernel guard stopped macOS before restore. A later [offline inspection](measurements/migration-2026-12-29.md#restore-preflight)
@@ -321,7 +338,7 @@ timings are excluded from comparisons.
 ### Reproduce
 
 Run `python3 -m unittest discover -s tests` for the offline tests. For the x86-64
-integration test use GNU binutils, Node with `playwright-core@1.58.2` on its module
+integration test use GNU binutils, Node with `playwright-core@1.66.1` on its module
 path and `CHROME` set to Chromium. [CI](../.github/workflows/desktop.yml) shows the setup.
 
 ```sh

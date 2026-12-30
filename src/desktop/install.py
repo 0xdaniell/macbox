@@ -4,6 +4,10 @@ from pathlib import Path
 import platform
 
 RELEASE = "2026-12-28.5b25cbd"
+NIGHTLY = "nightly-2026-12-30.383581f"
+NIGHTLY_SHA = "f7e832142df28f3d3a616e125fd6779829e0aa14c8cd3c24f6e4cebc3f44fc5e"
+ROOTSTOCK = ("https://github.com/steelbrain/rootstock/releases/download/v0.1.0-beta.7/rootstock-0.1.0-beta.7-x86_64.tar.gz",
+             "9369a987f7b4985a7fe230709f3ace4109da30d3cb661b32ba4cd7336417782e")
 ARCHIVES = {
     "x86_64": ("x86_64", "c917bf02ce8db43d7d21810cb10cce05b852cc08ed064948f3cf41ca499f0e22"),
     "aarch64": ("arm64", "38354169f357881fde5e450232b91318268b46e7a33da952dd492220416add2c"),
@@ -14,10 +18,13 @@ WEBSOCKETS = ("https://files.pythonhosted.org/packages/eb/27/9db924cb0dbf22eade7
               "c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9")
 
 
-def archive():
+def archive(weekly=False):
     arch, digest = ARCHIVES[platform.machine()]
-    name = f"reims-vgpu-{RELEASE}-linux-{arch}"
-    return (f"https://github.com/steelbrain/reims-vgpu/releases/download/{RELEASE}/{name}.tar.gz",
+    tag = RELEASE
+    if arch == "x86_64" and not weekly:
+        tag, digest = NIGHTLY, NIGHTLY_SHA
+    name = f"reims-vgpu-{tag.removeprefix('nightly-')}-linux-{arch}"
+    return (f"https://github.com/steelbrain/reims-vgpu/releases/download/{tag}/{name}.tar.gz",
             digest), name
 
 
@@ -47,9 +54,29 @@ def validate(target, *, web_only=False):
 
 def tools_dir(home, external):
     bundled = home / archive()[1]
+    previous = home / archive(weekly=True)[1]
+    if previous.exists() and not bundled.exists():
+        return previous
     if not external or bundled.exists():
         return bundled
     return home / f"web-{NOVNC[1][:12]}-{WEBSOCKETS[1][:12]}"
+
+
+def monitor(work, share):
+    import tarfile
+
+    package = work / "rootstock.tar.gz"
+    fetch(ROOTSTOCK, package)
+    with tarfile.open(package) as tar:
+        tar.extractall(work, filter="data")
+    extracted = work / "rootstock-0.1.0-beta.7-x86_64"
+    (extracted / "monitor/monitor.bin").replace(share / "rootstock.bin")
+    metadata = share / "rootstock"
+    if metadata.exists():
+        metadata.rename(work / "original-rootstock")
+    metadata.mkdir()
+    for name in ("LICENSE", "LICENSES", "README.txt", "THIRD-PARTY.txt", "VERSION", "spec", "third-party"):
+        (extracted / name).rename(metadata / name)
 
 
 def compact(release):
@@ -74,10 +101,11 @@ def compact(release):
 def install(home, external=False):
     import tarfile
     import tempfile
+    from urllib.error import HTTPError
 
     source, name = archive()
     target = tools_dir(home, external)
-    web_only = target.name != name
+    web_only = target.name.startswith("web-")
     if target.exists():
         validate(target, web_only=web_only)
         return target
@@ -88,13 +116,24 @@ def install(home, external=False):
         if not web_only:
             archives.insert(0, (source, "reims.tar.gz"))
         for artifact, filename in archives:
-            fetch(artifact, work / filename)
+            try:
+                fetch(artifact, work / filename)
+            except HTTPError as error:
+                if error.code != 404 or artifact[1] != NIGHTLY_SHA:
+                    raise
+                error.close()
+                print("Pinned nightly expired. Using the December 28 weekly with TCG.", flush=True)
+                source, name = archive(weekly=True)
+                target = home / name
+                fetch(source, work / filename)
             with tarfile.open(work / filename) as tar:
                 tar.extractall(work, filter="data")
             (work / filename).unlink()
         release = work / target.name
         if web_only:
             release.mkdir(mode=0o700)
+        elif source[1] == NIGHTLY_SHA:
+            monitor(work, release / "qemu/share/qemu")
         (work / "package").rename(release / "novnc")
         fetch(WEBSOCKETS, release / "websockets.whl")
         validate(release, web_only=web_only)

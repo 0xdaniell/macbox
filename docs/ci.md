@@ -109,8 +109,44 @@ predict a React Native, SwiftUI or multi-target build.
 
 ## Measured on MacBox
 
+### Rootstock beta 7
+
+On December 31, 2026 we restarted the same macOS 27.3.1 disk with
+[the patched Reims build and Rootstock beta 7](measurements/release-2026-12-31.md).
+We confirmed the running monitor by SHA-256. The guest had six vCPUs and
+8 GiB of RAM. We ran the same Xcode 27.3 (27C47) probes twice each with
+fresh DerivedData, using MCP without a browser viewer. Both Mac runs passed
+the revision, RTF and Metal pixel checks. We matched the simulator identifier
+in Xcode's test log to an arm64 iPhone 17 with iOS 27.3 and checked both
+result bundles.
+
+| Elapsed seconds | First run | Repeat |
+| --- | ---: | ---: |
+| Fresh Mac build through result | 28.518 | 13.453 |
+| No source change through result | 3.088 | 2.820 |
+| Edit 1 through result | 6.130 | 3.821 |
+| Edit 2 through result | 4.394 | 3.780 |
+| Edit 3 through result | 4.122 | 3.962 |
+| iPhone destination discovery and setup | 2.275 | 2.839 |
+| iPhone build and test command | 45.086 | 29.277 |
+| Xcode's testing interval within that command | 28.966 | 13.225 |
+| iPhone total through result verification | 52.974 | 32.313 |
+| XCTest cases passed | 2 of 2 | 2 of 2 |
+
+The median edit dropped from 4.39 to 4.04 seconds. The first edit took
+longer than any of the previous six. Both iPhone runs finished sooner.
+Much of the difference was inside Xcode's testing interval. The older
+measurements followed runtime installation. System caches, simulator state
+and host load varied. These runs cannot isolate the effect of the translator
+or predict the time to launch a full app.
+
+During a 42-second sample of the first iPhone job the VM averaged 4.98
+host CPU cores, with 11,469 MiB PSS and zero VM process swap at the end.
+
+### December 30 baseline
+
 On December 30, 2026 we ran Xcode 27.3 (27C47), Swift 6.4.4 and macOS 27.3.1
-(26C91) on an ARM64 desktop under Rootstock on an Intel Core Ultra 7 265.
+(26C91) on an ARM64 desktop under Rootstock beta 2 on an Intel Core Ultra 7 265.
 The guest was already running. Each invocation of `run.py --edits 3` created
 a separate package copy, module cache and DerivedData directory. Both runs
 passed the output, RTF and Metal checks. System caches survived across runs.

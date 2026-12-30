@@ -21,7 +21,7 @@ BENCH = Path(__file__).resolve().parents[1]
 SOURCES = {
     "GenieBench": [BENCH / "GenieBench/main.swift"],
     "setmode": [BENCH.parent / "guest/share/setmode.swift"],
-    "MacBoxProbe": sorted((BENCH / "apple/Sources/MacBoxProbe").glob("*.swift")),
+    "MacBoxProbe": sorted((BENCH / "apple/Sources").glob("*/*.swift")),
 }
 ARCHES = ("x86_64", "arm64")
 MIN_OS = "26.0"

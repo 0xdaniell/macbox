@@ -103,16 +103,17 @@ separate checkouts claim simulators.
 
 - **macOS 27** on x86-64 Linux uses KVM, a compatible Vulkan GPU, Python 3.12+
   and a suitable kernel. Use Linux 7.3.9+ on machines that can swap. The
-  pinned x86-64 tools use TCG. For faster ARM execution follow the
-  [Rootstock instructions](docs/desktop.md#source-and-nightly-validation-on-x86-64).
+  x86-64 installer prefers [Rootstock beta 7](docs/desktop.md#architecture).
+  Run `./macbox desktop verify` after installation. The older weekly uses TCG.
 - **Tahoe** uses KVM, AVX2, Docker or Podman, 16 GB RAM or more and about
   150 GB free on SSD. See [GPU and host support](docs/setup.md#1-the-host).
 
 ## Performance
 
-- **macOS 27** built and ran a small Swift tool with Xcode 27.3. The median
-  edit took 4.39 seconds through receiving the result. Two XCTest cases
-  passed on an iOS 27.3 simulator. [Timings and scope](docs/ci.md#measured-on-macbox).
+- **macOS 27** built and ran a small Swift tool with Xcode 27.3 and verified
+  its Metal output. Six edits took a median 4.04 seconds each through receiving
+  the result. Two iOS 27.3 XCTest cases passed in both runs, taking 53 and
+  32 seconds including the build. [Timings and scope](docs/ci.md#rootstock-beta-7).
 - **Tahoe** reached 120 fps on an iPhone 17 Pro simulator at 3× on an Intel
   integrated GPU in GlassBench. [Frame timings and multi-device results](docs/performance.md).
 

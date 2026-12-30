@@ -7,7 +7,7 @@ reims=80d9283764253beac79337b118121b8747e63cc6
 qemu=b06103f9f8ed1250d5eaa433aafc8105b41b889a
 metal=b708b83fd279bdd1074c0431905e0cb5a9361824
 util=09b5153b8d358d58bf289a4e460ce1a48685c07d
-monitor=4d8eba897058c2549848413f458d883dfd409c4036273438acdd49e8cdb23598
+monitor=b54be38c78cbb39fa1a8d73e1cd4bdd38b563e104941006823f2fdc44d0bcea0
 toolchain=nightly-2026-11-03
 version=2026-12-29.80d9283
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -25,7 +25,7 @@ verify() {
         [[ -x $root/qemu/bin/reims-vgpu-$exe ]] || die "Missing reims-vgpu-$exe"
     done
     checksum "$monitor" "$share/rootstock.bin"
-    grep -Fx 'version: 0.1.0-beta.2' "$share/rootstock/VERSION"
+    grep -Fx 'version: 0.1.0-beta.7' "$share/rootstock/VERSION"
     for arch in aarch64 x86_64; do
         exe=$root/qemu/bin/qemu-system-$arch
         "$exe" -display help | grep -x gtk || die "$arch QEMU needs GTK"
@@ -137,7 +137,13 @@ if command -v fallocate >/dev/null; then
         fallocate --dig-holes "$firmware" 2>/dev/null || true
     done
 fi
-scripts/rootstock.sh monitor crates/reims-ctl/src/rootstock.rs "$stage/qemu/share/qemu"
+python3 -I - "$here/../../desktop" "$work" "$stage/qemu/share/qemu" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+import install
+install.monitor(Path(sys.argv[2]), Path(sys.argv[3]))
+PY
 cp -a LICENSE LICENSES "$stage/"
 cat >"$stage/VERSION" <<VERSION
 reims-vgpu $version

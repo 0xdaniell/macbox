@@ -112,7 +112,9 @@ shutdown hook. Use `desktop plan` to inspect installed versions.
 The wrapper uses `$H/bin` and `$H/lib` first for private tools and libraries.
 It selects a 192 GiB sparse disk before first restore. Follow the
 [video instructions](desktop.md#optional-hardware-video) to install Selkies
-in a private environment and link its executable as `$H/bin/selkies`.
+in a private environment. For 2.3.2 run `python3 src/desktop/prepare_video.py`
+with that environment first on `PATH` before linking its executable as
+`$H/bin/selkies`. The portal uses the extracted viewer while the encoder sleeps.
 A healthy Intel VA-API driver, Sway and a working Vulkan device are required
 for this configuration. Otherwise set both video switches below to off.
 Place the [checked 27.3.1 archive](measurements/migration-2026-12-29.md#restore-preflight)
@@ -254,7 +256,9 @@ trees [with the viewer connected and disconnected](measurements/idle-2026-12-29.
 Verify Xcode, real projects and Metal separately.
 
 Save work. Shut down normally using the Mac menu or `"$H/desktop" stop` and
-confirm the guest is off. The recovery unit also requests a normal shutdown
+confirm the guest is off. If a stop request times out, check the screen
+for unsaved work and shut down from the Apple menu before switching builds.
+The recovery unit also requests a normal shutdown
 for the exact process it started. Host shutdown deadlines still apply.
 Use `systemctl --user disable --now macbox-recovery.service macbox-portal.socket`
 then `systemctl --user stop macbox-portal.service`. Preserve the VM, snapshots,

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -76,6 +77,45 @@ class Integration(unittest.TestCase):
         bundled = install.tools_dir(self.home, False)
         bundled.mkdir()
         self.assertEqual(install.tools_dir(self.home, True), bundled)
+
+    def test_pinned_archive_matches_the_feed_and_keeps_existing_tools(self):
+        with patch("platform.machine", return_value="x86_64"):
+            source, name = install.archive()
+            self.assertEqual(nightly.archive(install.NIGHTLY), (name, source[0]))
+            self.assertEqual(install.tools_dir(self.home, False), self.home / name)
+            weekly = self.home / install.archive(weekly=True)[1]
+            weekly.mkdir()
+            self.assertEqual(install.tools_dir(self.home, False), weekly)
+        with patch("platform.machine", return_value="aarch64"):
+            self.assertEqual(install.archive(), install.archive(weekly=True))
+
+    def test_only_expired_reims_can_fall_back_to_the_weekly(self):
+        with patch("platform.machine", return_value="x86_64"):
+            preferred, _ = install.archive()
+            weekly, name = install.archive(weekly=True)
+
+            def fetch(source, path):
+                if source == preferred:
+                    raise HTTPError(source[0], 404, "retired", {}, BytesIO())
+                if source == install.WEBSOCKETS:
+                    path.touch()
+                    return
+                paths = (["package/core/rfb.js"] if source == install.NOVNC else
+                         [f"{name}/bin/reims-ctl", f"{name}/qemu/bin/qemu-system-aarch64"])
+                with tarfile.open(path, "w") as tar:
+                    for item in paths:
+                        tar.addfile(tarfile.TarInfo(item))
+
+            with patch.object(install, "fetch", side_effect=ValueError("checksum")) as failed:
+                with self.assertRaisesRegex(ValueError, "checksum"):
+                    install.install(self.home)
+                failed.assert_called_once()
+            with patch.object(install, "fetch", side_effect=fetch) as loaded, patch.object(install, "compact"):
+                target = install.install(self.home)
+                self.assertEqual(target, self.home / name)
+                self.assertEqual(install.install(self.home), target)
+                self.assertEqual([call.args[0] for call in loaded.call_args_list],
+                                 [preferred, weekly, install.NOVNC, install.WEBSOCKETS])
 
     def test_installer_cache_and_estimate(self):
         folder = self.home / "other-disk"

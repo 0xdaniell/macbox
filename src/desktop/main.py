@@ -113,7 +113,6 @@ def prerequisites(home):
     if platform.machine() == "x86_64":
         libraries.append("libspice-server.so.1")
         if not os.getenv("MACBOX_REIMS_DIR"):
-            # The pinned weekly links these even with guest audio disabled.
             libraries.extend(["libpulse.so.0", "libpipewire-0.3.so.0", "libasound.so.2", "libgtk-3.so.0"])
     for soname in libraries:
         try:
@@ -348,7 +347,10 @@ def main():
                 vm = lookup(ctl)
                 if not vm or vm["state"] != "running":
                     raise ValueError("Managed desktop is offline. Check macbox-recovery.service and the stage file.")
-            install.install(home, external)
+            tools = install.install(home, external)
+            if not external:
+                release = tools.resolve()
+                binary = release / "bin/reims-ctl"
             ctl("--version")
             cpu = engine(release, required=True)
             print("ARM64 engine:", cpu, flush=True)
