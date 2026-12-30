@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.png">
-    <img src="docs/images/hero.svg" alt="On a Linux screen someone types macbox up. A Mac desktop grows over it, and three iPhones running different apps lift off the screen" width="320">
+    <img src="docs/images/hero.svg" alt="A Mac desktop. A pointer runs along the Dock, and a folder window and a photo of a lake at sunset open from it and shrink back into it" width="240">
   </picture>
 </p>
 
 <h1 align="center">MacBox</h1>
 
-<p align="center">Give your coding agents a Mac inside your Linux PC.<br>Xcode and the real iOS Simulator, drawn by your own GPU. No Mac and no cloud service.</p>
+<p align="center">A full macOS desktop on your Linux PC.<br>It runs in a virtual machine and draws on your own GPU. No Mac and no cloud service.</p>
 
 <p align="center">
   <a href="#what-you-need"><img alt="Runs on Linux, x86-64" src="https://img.shields.io/badge/runs%20on-Linux%20x86--64-2f6bff"></a>
@@ -19,34 +19,15 @@
   <a href="#get-started"><b>Get started</b></a> · <a href="#what-you-need">What you need</a> · <a href="#performance">Performance</a> · <a href="#docs">Docs</a> · <a href="https://0xdaniell.github.io/macbox/">Website</a>
 </p>
 
-MacBox runs a full macOS virtual machine in Docker, and macOS draws with Metal on the GPU you already have. Claude Code, Codex and T3 Code each get their own iPhone simulator. They build an app, open it, tap through it, take screenshots and record video on their own.
+MacBox runs macOS in a virtual machine inside Docker, and macOS draws with Metal on the GPU you already have. The desktop opens in a window on Linux or in a browser tab, with Safari, Xcode and the iOS Simulator running on it.
+
+Coding agents can use it too. Claude Code, Codex and T3 Code each get their own iPhone simulator, where they build an app, tap through it, take screenshots and record video on their own.
 
 It's fast. An iPhone 17 Pro simulator at full 3x resolution renders a heavy Liquid Glass screen at **120 fps on an Intel integrated GPU**, the screen's full refresh rate. Before MacBox's patches, the same GPU managed 17.
 
 ![The macOS 26 desktop in MacBox on Linux: Simulator.app shows an iPhone 17 Pro running Nimbus, a weather app, next to Nimbus's website in Safari](docs/images/hero.jpg)
 
 <sub>macOS 26 Tahoe in MacBox on an Intel iGPU, captured as it is: an iPhone 17 Pro simulator running Nimbus, a weather app, beside its website in Safari.</sub>
-
-## What an agent can do
-
-From an app's folder, an agent takes a simulator, uses it and gives it back:
-
-```sh
-mac-sim up               # claim a simulator from the pool and boot it
-mac-sim run              # build the app on the Mac, install it and open it
-mac-sim snapshot         # read the screen as a list of elements, like @e12
-mac-sim ad press @e12    # tap one
-mac-sim shot /tmp/a.png  # save a lossless screenshot on the host
-mac-sim down             # give the simulator back
-```
-
-- **Work in parallel.** Each checkout gets its own simulator, so agents don't wait for each other while the pool has one free.
-- **Check motion.** `sim-fps` measures a recording and reports whether an animation held 60 fps. The included skill teaches Claude Code and Codex to check every UI change.
-- **Drive macOS itself.** `macbox screenshot`, `click` and `type` let an agent use the whole desktop, even macOS's own installer.
-- **Let you watch.** The Mac's screen opens in a window on your desktop or in a browser tab. T3 Code's Device panel streams the simulator live and takes your taps.
-- **Test Android too.** `android-sim` runs a pool of Android emulators on the host.
-
-[docs/agents.md](docs/agents.md) has every command.
 
 ## What you need
 
@@ -83,6 +64,27 @@ git clone https://github.com/0xdaniell/macbox && cd macbox
 ```
 
 `macbox next` walks you through the rest: installing macOS, Xcode, the simulator pool and the agent tools. [docs/setup.md](docs/setup.md) has every step.
+
+## What an agent can do
+
+From an app's folder, an agent takes a simulator, uses it and gives it back:
+
+```sh
+mac-sim up               # claim a simulator from the pool and boot it
+mac-sim run              # build the app on the Mac, install it and open it
+mac-sim snapshot         # read the screen as a list of elements, like @e12
+mac-sim ad press @e12    # tap one
+mac-sim shot /tmp/a.png  # save a lossless screenshot on the host
+mac-sim down             # give the simulator back
+```
+
+- **Work in parallel.** Each checkout gets its own simulator, so agents don't wait for each other while the pool has one free.
+- **Check motion.** `sim-fps` measures a recording and reports whether an animation held 60 fps. The included skill teaches Claude Code and Codex to check every UI change.
+- **Drive macOS itself.** `macbox screenshot`, `click` and `type` let an agent use the whole desktop, even macOS's own installer.
+- **Let you watch.** The Mac's screen opens in a window on your desktop or in a browser tab. T3 Code's Device panel streams the simulator live and takes your taps.
+- **Test Android too.** `android-sim` runs a pool of Android emulators on the host.
+
+[docs/agents.md](docs/agents.md) has every command.
 
 ## Update
 
