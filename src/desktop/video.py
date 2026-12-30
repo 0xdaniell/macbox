@@ -216,7 +216,7 @@ def display_for(home, vm):
     raise ValueError("VM started without video. Use 'desktop web' or stop it before switching.")
 
 
-def stream(display, size, port, password, view_password=""):
+def stream(display, size, port, password, view_password="", *, rtc_config=None):
     width, height = size.split("x")
     # A portal owns a private Unix socket. Only the standalone CLI needs TCP.
     local = isinstance(port, Path)
@@ -243,14 +243,8 @@ def stream(display, size, port, password, view_password=""):
         f"--wayland-host-display={display.name}",
         f"--render-dri={NODE}",
         f"--encode-dri={NODE}",
-        "--framerate=60,8-60",
         "--second-screen=false",
-        "--video-bitrate=8000,500-100000",
         "--scaling-dpi=96",
-        "--manual-resolution=true",
-        f"--manual-width={width}",
-        f"--manual-height={height}",
-        "--enable-resize=false|locked",
         "--audio-enabled=false|locked",
         "--microphone-enabled=false|locked",
         "--gamepad-enabled=false|locked",
@@ -258,6 +252,31 @@ def stream(display, size, port, password, view_password=""):
         "--printing-enabled=false|locked",
         "--ui-title=MacBox",
     ]
+    if local:
+        args.extend([
+            "--framerate=60,30-120",
+            "--video-bitrate=5000-5000",
+            "--encoder=h264enc,av1enc,vp9enc,h265enc",
+            "--rate-control-mode=cbr",
+            "--video-paintover-crf=5-5",
+            "--video-streaming-mode=true|locked",
+            "--video-paintover-burst-frames=12-12",
+            "--use-cpu=false|locked",
+            "--video-fullcolor=false|locked",
+            "--video-10bit=false|locked",
+            "--use-browser-cursors=true|locked",
+            "--force-aligned-resolution=false|locked",
+            "--use-css-scaling=false|locked",
+            "--enable-resize=true|locked",
+            "--ui-show-sidebar=false",
+            "--enable-dual-mode=false",
+        ])
+        if rtc_config:
+            args.extend(["--mode=webrtc", "--webrtc-ice-lite=true", f"--rtc-config-json={rtc_config}"])
+    else:
+        args.extend(["--framerate=60,8-60", "--video-bitrate=8000,500-100000",
+                     "--manual-resolution=true", f"--manual-width={width}", f"--manual-height={height}",
+                     "--enable-resize=false|locked"])
     # In a private virtualenv the packaged UI is already a directory. Selkies
     # otherwise copies all its assets into a new temporary tree on every start.
     # Leave packed installs or ambiguous layouts to Selkies' own loader.
@@ -297,8 +316,7 @@ def owns_listener(pid, port):
 
 
 @contextmanager
-def backend(display, size, port, password, view_password):
-    args, env = stream(display, size, port, password, view_password)
+def backend(display, size, port, password, view_password, *, rtc=False):
     # Selkies owns input sockets in the shared runtime. A second server on
     # another port could replace those sockets and duplicate the encoder.
     with (display.parent / "server.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as wayland:
@@ -310,7 +328,15 @@ def backend(display, size, port, password, view_password):
         # the private socket without requesting any frames.
         wayland.settimeout(1)
         wayland.connect(str(display))
-        with owned(args, env) as server:
+        with ExitStack() as stack:
+            config = None
+            if rtc:
+                config = stack.enter_context(tempfile.NamedTemporaryFile(dir=display.parent, suffix=".json"))
+                config.write(b'{"iceServers":[]}')
+                config.flush()
+            args, env = stream(display, size, port, password, view_password,
+                               rtc_config=config.name if config else None)
+            server = stack.enter_context(owned(args, env))
             yield server, wayland
 
 

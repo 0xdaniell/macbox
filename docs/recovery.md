@@ -36,12 +36,24 @@ See the [measured portal costs](measurements/portal-2026-12-29.md).
    login, Metal and application function require their own checks. The optional
    readiness hook tells a verifier to start checking. Keep passwords, Apple
    Account access and license acceptance with the operator.
-6. An open tab follows startup and reconnects. The gateway prefers the
-   hardware video path when available. Append `?recovery` to the root URL
-   for VNC, also available from the video page. Hiding a tab drops the
+6. An open tab follows startup and reconnects. With hardware video enabled,
+   the portal opens WebRTC. It uses authenticated signaling and direct ICE
+   without external STUN or TURN. If no video arrives in 12 seconds the
+   browser switches to video over WebSocket. Open `/video/ws/` to use it
+   immediately, or append `?recovery` to the root URL for VNC.
+   Hiding a tab drops the
    transport. The encoder stops after disconnect. With no open connection
    and 20–40 seconds without requests the Python service exits. The socket
    stays with systemd. Stopping a viewer does not stop the guest.
+
+The video fills the tab and requests fullscreen automatically when permitted,
+otherwise on the first click or key. Escape exits. Append `?fullscreen=0` to
+stay windowed. The viewer sends the viewport size in physical pixels as it
+changes, including display scaling. The portal requests the measured refresh
+rate within 30–120 FPS, starting at 60, with a 5 Mbit/s video target. This is
+neither a traffic cap nor a guarantee of the guest frame rate. Verify the
+negotiated codec and dimensions in the service log and check the guest display
+independently. The standalone loopback viewer keeps its own settings.
 
 ## Set up a private host
 
@@ -67,6 +79,14 @@ git archive "$revision" macbox src/desktop src/docker/sway.conf \
 ln -s "app-$revision" "$H/app"
 install -m 700 src/desktop/systemd/{desktop,notify} "$H/"
 ```
+
+To roll out a viewer independently of a running VM, extract another verified
+revision as above and point `$H/portal-app` at its directory. Only the portal
+uses this optional link. Restarting `macbox-portal.service` drops the viewer
+connection and leaves the Mac running. Remove the override to return to the
+viewer bundled with `$H/app`. Keep `$H/app` and `$H/current` pinned until the
+guest is stopped. The `release` command is reserved for the recovery service
+shutdown hook. Use `desktop plan` to inspect installed versions.
 
 The wrapper uses `$H/bin` and `$H/lib` first for private tools and libraries.
 It selects a 192 GiB sparse disk before first restore. Follow the

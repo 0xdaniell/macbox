@@ -94,7 +94,7 @@ async def run(path, client, port, ready=print, *, portal=False, video=None):
     last = loop.time()
     assets = {"/": ASSETS / "index.html", "/desktop.js": ASSETS / "desktop.js"}
     if portal:
-        assets["/?recovery"] = assets["/"]
+        assets["/?recovery"] = assets["/?fullscreen=0"] = assets["/"]
     for folder in ("core", "vendor"):
         for file in (client / folder).rglob("*.js"):
             assets["/" + file.relative_to(client).as_posix()] = file
@@ -122,7 +122,8 @@ async def run(path, client, port, ready=print, *, portal=False, video=None):
                 stage = "waiting"
             online = path.is_socket()
             fast = bool(online and video and video.available())
-            res = conn.respond(HTTPStatus.OK, json.dumps(dict(online=online, stage=stage, video=fast)))
+            status = dict(online=online, stage=stage, video=fast, video_configured=video is not None)
+            res = conn.respond(HTTPStatus.OK, json.dumps(status))
             res.headers["Cache-Control"] = "no-store"
             return res
         if req.path not in assets:
@@ -139,7 +140,7 @@ async def run(path, client, port, ready=print, *, portal=False, video=None):
 
     async def handle(ws):
         try:
-            if portal and video and ws.request.path == "/video/api/websockets":
+            if portal and video and ws.request.path in video.sockets:
                 await video.relay(ws)
                 return
             await relay(ws, path)

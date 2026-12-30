@@ -17,6 +17,8 @@ const stages = {
     waiting: ["Waiting for the host", "The desktop will connect automatically when it is ready."],
 };
 const recovery = portal && location.search === "?recovery";
+const header = document.querySelector("header");
+header.hidden = portal && !recovery;
 if (!portal) history.replaceState(null, "", location.pathname);
 let desktop, retry, checking = false, held = false, viewOnly = false;
 
@@ -42,17 +44,20 @@ async function connect() {
         checking = false;
         if (document.hidden) return;
         if (status?.video && !recovery) {
-            location.replace("/video/");
+            location.replace("/video/" + (location.search === "?fullscreen=0" ? location.search : ""));
             return;
         }
-        if (!status?.online) {
+        if (!status?.online || (status.video_configured && !recovery)) {
             screen.replaceChildren();
             [state.textContent, hint.textContent] = stages[status?.stage] || stages.waiting;
+            if (status?.online) hint.textContent = "Waiting for hardware video. Open /?recovery for VNC.";
+            header.hidden = !recovery && !!status?.online;
             hint.hidden = false;
             retry = setTimeout(connect, ["restoring", "starting", "ready"].includes(status?.stage) ? 1500 : 10000);
             return;
         }
     }
+    header.hidden = false;
     // A hardware video session and the waiting page never need the VNC module tree.
     checking = true;
     let RFB;

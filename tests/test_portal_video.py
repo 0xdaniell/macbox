@@ -77,9 +77,9 @@ class Portal(unittest.IsolatedAsyncioTestCase):
 
     def test_only_bundled_assets_and_static_mode(self):
         page = self.request("/video/")
-        self.assertIn(b'href="/?recovery"', page.body)
-        self.assertIn(b'src="/video/detach.js"', page.body)
-        self.assertIn(b'visibilitychange', self.request("/video/detach.js").body)
+        self.assertNotIn(b'href="/?recovery"', page.body)
+        self.assertIn(b'src="/video/viewer.js"', page.body)
+        self.assertIn(b'visibilitychange', self.request("/video/viewer.js").body)
         self.assertEqual(page.headers["Content-Length"], str(len(page.body)))
         self.assertIn("wss://desktop.example.ts.net:8765", page.headers["Content-Security-Policy"])
         self.assertEqual(self.request("/video/assets/app.js").body, b"OK")
@@ -87,6 +87,13 @@ class Portal(unittest.IsolatedAsyncioTestCase):
         self.assertIn("immutable", self.request("/video/assets/index-BpOBp7NB.js").headers["Cache-Control"])
         self.assertEqual(page.headers["Cache-Control"], "no-store")
         self.assertIn(b'"enable_dual_mode":false', self.request("/video/api/status").body)
+        self.assertIn(b'"current_mode":"webrtc"', self.request("/video/api/status").body)
+        self.assertIn(b'"current_mode":"websockets"', self.request("/video/ws/api/status").body)
+        self.assertEqual(self.request("/video/api/turn").body, b'{"iceServers":[]}')
+        self.assertEqual(self.request("/video/ws/assets/app.js").body, b"OK")
+        self.assertEqual(self.request("/video/?fullscreen=0").body, page.body)
+        self.assertEqual(self.request("/video/ws/?fullscreen=0").body, page.body)
+        self.assertIn(b'requestFullscreen', self.request("/video/viewer.js").body)
         for path in ("../vm.toml", "assets/../vm.toml", "assets/secrets.js", "api/switch", "api/command",
                      "api/upload", "api/files/", "api/tokens", "api/websockets?token=foo", "api/webrtc/signaling"):
             with self.subTest(path=path):
@@ -108,14 +115,24 @@ class Portal(unittest.IsolatedAsyncioTestCase):
         self.assertIn("--command-enabled=false|locked", args)
         self.assertIn("--file-transfers=none", args)
         self.assertIn("--enable-clipboard=false", args)
+        self.assertIn("--enable-resize=true|locked", args)
+        self.assertIn("--use-css-scaling=false|locked", args)
+        self.assertIn("--ui-show-sidebar=false", args)
+        self.assertFalse(any(arg.startswith("--manual-") for arg in args))
+        self.assertNotIn("--mode=webrtc", args)
         self.assertNotIn("temporary", " ".join(args))
+        args, _ = video.stream(self.home / "wayland-1", "1280x800", path, "temporary", rtc_config="private.json")
+        self.assertIn("--mode=webrtc", args)
+        self.assertIn("--rtc-config-json=private.json", args)
+        self.assertIn("--webrtc-ice-lite=true", args)
 
     def test_socket_needs_serve_and_exact_origin(self):
-        self.assertIsNone(self.request(portal_video.SOCKET))
-        for bad in ({"trusted": False}, {"origins": ()}, {"origins": ("https://other",)},
-                    {"origins": (ORIGIN, ORIGIN)}, {"protocols": ("foreign",)}):
-            with self.subTest(bad=bad):
-                self.assertEqual(self.request(portal_video.SOCKET, **bad).status, HTTPStatus.FORBIDDEN)
+        for path in portal_video.SOCKETS:
+            self.assertIsNone(self.request(path))
+            for bad in ({"trusted": False}, {"origins": ()}, {"origins": ("https://other",)},
+                        {"origins": (ORIGIN, ORIGIN)}, {"protocols": ("foreign",)}):
+                with self.subTest(path=path, bad=bad):
+                    self.assertEqual(self.request(path, **bad).status, HTTPStatus.FORBIDDEN)
 
     @unittest.skipUnless(find_spec("websockets"), "requires the desktop websockets wheel")
     async def test_disconnected_viewer_or_guest_cancels_startup_and_reaps_encoder(self):
@@ -135,11 +152,12 @@ class Portal(unittest.IsolatedAsyncioTestCase):
                 await asyncio.Future()
 
             disconnected = asyncio.Event()
-            ws = SimpleNamespace(wait_closed=disconnected.wait, close=AsyncMock())
+            ws = SimpleNamespace(wait_closed=disconnected.wait, close=AsyncMock(),
+                                 request=SimpleNamespace(path=portal_video.SIGNAL))
             with patch.object(video, "owned", encoder), patch.object(portal_video, "bridge", waiting):
                 task = asyncio.create_task(self.portal.relay(ws))
                 await asyncio.wait_for(started.wait(), 3)
-                second = SimpleNamespace(close=AsyncMock())
+                second = SimpleNamespace(close=AsyncMock(), request=ws.request)
                 await self.portal.relay(second)
                 second.close.assert_awaited_once()
                 if end == "guest":
@@ -177,6 +195,10 @@ class Portal(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await socket.recv(), b"payload")
             auth = "Basic " + b64encode(b"macbox:pass").decode()
             self.assertEqual(received, [("/", None, None), ("/api/websockets", "http://127.0.0.1", auth)])
+            async with await portal_video.upstream(proc, path, "pass", rtc=True) as socket:
+                await socket.send("offer")
+                self.assertEqual(await socket.recv(), "offer")
+            self.assertEqual(received[-1], ("/api/webrtc/signaling/", "http://127.0.0.1", auth))
             redirect = True
             with self.assertRaises(ValueError):
                 await portal_video.upstream(proc, path, "pass")

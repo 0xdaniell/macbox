@@ -12,10 +12,10 @@ button{color:inherit;background:#2c2d33;border:1px solid #414249;border-radius:7
 button:enabled:hover,button[aria-pressed=true]{background:#414656}button:disabled{opacity:.55;cursor:auto}
 main{flex:1;min-height:0;display:grid;place-items:center}#screen{grid-area:1/1;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden}
 p{grid-area:1/1;color:#b8bac2;padding:20px;max-width:36em;text-align:center;pointer-events:none}
-body:fullscreen header{display:none}
+header[hidden],body:fullscreen header{display:none}
 @media(max-width:480px){header{gap:10px;padding:10px 12px}nav{width:100%;flex-wrap:nowrap;justify-content:space-between}button{padding:8px 6px;font-size:12px}p{line-height:1.55}}
 </style>
-<header><div><strong>MacBox</strong><output id="state" aria-live="polite">Connecting</output></div>
+<header hidden><div><strong>MacBox</strong><output id="state" aria-live="polite">Connecting</output></div>
 <nav aria-label="Desktop controls">
 <button id="command" aria-pressed="false" title="Hold Command for the next key" disabled>⌘ Command</button>
 <button id="spotlight" disabled>Spotlight</button>

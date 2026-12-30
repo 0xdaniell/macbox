@@ -5,6 +5,7 @@ from base64 import b64encode
 from contextlib import ExitStack
 from http import HTTPStatus
 import os
+from pathlib import Path
 import re
 import secrets
 import socket
@@ -14,22 +15,14 @@ import subprocess
 import video
 
 SOCKET = "/video/api/websockets"
-DETACH = b"""
-function leaveIfHidden() {
-    if (document.hidden) location.replace("/");
-}
-document.addEventListener("visibilitychange", leaveIfHidden);
-leaveIfHidden();
-"""
-RECOVERY = ('<script src="/video/detach.js"></script>'
-            '<a href="/?recovery" style="position:fixed;right:10px;top:10px;z-index:2147483647;'
-            'padding:5px 9px;border-radius:7px;background:#14171ccc;color:white;font:13px system-ui;'
-            'text-decoration:none;pointer-events:auto">Use VNC</a>')
+SIGNAL = "/video/api/webrtc/signaling/"
+FALLBACK = "/video/ws/api/websockets"
+SOCKETS = (SOCKET, SIGNAL, FALLBACK)
 TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png",
          ".json": "application/json", ".html": "text/html"}
 
 
-async def upstream(server, path, password):
+async def upstream(server, path, password, rtc=False):
     """Send credentials only on an already connected socket to the private child."""
     from websockets.asyncio.client import connect
 
@@ -60,7 +53,8 @@ async def upstream(server, path, password):
                 raise ValueError("Unexpected video listener")
             auth = b64encode(f"macbox:{password}".encode()).decode()
             # A preconnected socket also prevents proxy discovery and following redirects.
-            return await connect(f"ws://{host}/api/websockets", sock=sock, proxy=None,
+            endpoint = "/api/webrtc/signaling/" if rtc else "/api/websockets"
+            return await connect(f"ws://{host}{endpoint}", sock=sock, proxy=None,
                                  origin=f"http://{host}", additional_headers={"Authorization": "Basic " + auth},
                                  compression=None, max_size=8 << 20, max_queue=4, close_timeout=1)
         except BaseException:
@@ -69,7 +63,7 @@ async def upstream(server, path, password):
 
 
 async def bridge(ws, server, path, password):
-    upstream_ws = await upstream(server, path, password)
+    upstream_ws = await upstream(server, path, password, ws.request.path == SIGNAL)
 
     async def pump(source, target):
         async for data in source:
@@ -86,6 +80,8 @@ async def bridge(ws, server, path, password):
 
 
 class PortalVideo:
+    sockets = SOCKETS
+
     def __init__(self, home, lookup):
         self.home, self.lookup = home, lookup
         self.assets = {}
@@ -112,20 +108,28 @@ class PortalVideo:
         # browser.run has already validated the exact Host and Serve owner.
         if not self.assets:
             return conn.respond(HTTPStatus.SERVICE_UNAVAILABLE, "Video unavailable. Open /?recovery")
-        if req.path == SOCKET:
+        if req.path in SOCKETS:
             if (req.headers.get_all("Origin") != [origin] or req.headers.get_all("Sec-WebSocket-Protocol")
                     or not proxy_peer(conn.remote_address, conn.local_address)):
                 return conn.respond(HTTPStatus.FORBIDDEN, "Use the private link")
             return None
-        if req.path == "/video/detach.js":
-            data, content_type = DETACH, "text/javascript"
-        elif req.path == "/video/api/status":
-            data = b'{"current_mode":"websockets","enable_dual_mode":false}'
+        fallback = req.path.startswith("/video/ws/")
+        route = req.path.replace("/video/ws/", "/video/", 1) if fallback else req.path
+        if route == "/video/?fullscreen=0":
+            route = "/video/"
+        if route == "/video/viewer.js":
+            data, content_type = Path(__file__).with_name("viewer.js").read_bytes(), "text/javascript"
+        elif route == "/video/api/status":
+            mode = "websockets" if fallback else "webrtc"
+            data = ('{"current_mode":"%s","enable_dual_mode":false}' % mode).encode()
             content_type = "application/json"
-        elif file := self.assets.get(req.path):
+        elif route == "/video/api/turn" and not fallback:
+            data, content_type = b'{"iceServers":[]}', "application/json"
+        elif file := self.assets.get(route):
             data, content_type = file.read_bytes(), TYPES[file.suffix]
-            if req.path == "/video/":
-                data = data.replace(b"</body>", RECOVERY.encode() + b"</body>")
+            if route == "/video/":
+                script = b'<script src="/video/viewer.js"></script>'
+                data = data.replace(b"</body>", script + b"</body>")
         else:
             return conn.respond(HTTPStatus.NOT_FOUND, "Not found")
         res = conn.respond(HTTPStatus.OK, "")
@@ -135,7 +139,7 @@ class PortalVideo:
         res.headers["Content-Length"] = str(len(data))
         # A hidden tab tears down video. On resume reuse only the versioned
         # static bundles, never the page, settings, credentials or live data.
-        hashed = re.fullmatch(r"/video/assets/[\w-]+-[\w-]{8,}\.(js|css)", req.path)
+        hashed = re.fullmatch(r"/video/assets/[\w-]+-[\w-]{8,}\.(js|css)", route)
         res.headers["Cache-Control"] = "private, max-age=86400, immutable" if hashed else "no-store"
         res.headers["X-Content-Type-Options"] = "nosniff"
         res.headers["Referrer-Policy"] = "no-referrer"
@@ -157,7 +161,8 @@ class PortalVideo:
             stack = ExitStack()
             try:
                 server, wayland = stack.enter_context(
-                    video.backend(display, video.resolution(vm), path, password, secrets.token_urlsafe(32)))
+                    video.backend(display, video.resolution(vm), path, password, secrets.token_urlsafe(32),
+                                  rtc=ws.request.path == SIGNAL))
                 loop = asyncio.get_running_loop()
                 gone = loop.create_future()
                 guest = os.pidfd_open(int(vm["pid"]))

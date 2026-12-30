@@ -237,6 +237,10 @@ def main():
     parser.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     cmd = args.command
+    if cmd == "release" and not any(
+        row.endswith("/macbox-recovery.service") for row in Path("/proc/self/cgroup").read_text().splitlines()
+    ):
+        parser.error("release is the recovery service shutdown hook. Use plan for installed versions.")
     if cmd == "stats":
         if args.args and (len(args.args) != 1 or not args.args[0].isdigit() or not 1 <= int(args.args[0]) <= 3600):
             parser.error("stats takes a duration of 1 to 3600 seconds (default 5)")

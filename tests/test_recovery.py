@@ -98,6 +98,15 @@ class Recovery(unittest.TestCase):
                     main.main()
             install.assert_not_called()
 
+    def test_interactive_release_cannot_stop_the_managed_desktop(self):
+        with patch.object(sys, "argv", ["macbox", "release"]), patch.object(
+            recovery, "stop_owned"
+        ) as stop, patch.object(Path, "read_text", return_value="0::/user.slice/agent.scope\n"), \
+                patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+            main.main()
+        self.assertEqual(error.exception.code, 2)
+        stop.assert_not_called()
+
     def test_only_release_the_owned_process(self):
         self.vm = dict(name=main.VM, state="running", dir=str(self.root), pid=os.getpid())
         marker = self.home / "managed"
