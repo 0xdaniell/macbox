@@ -191,6 +191,11 @@ Shut down cleanly before switching distributions. Never change an active or susp
 
 ## Agents
 
+For a managed installation use the [shared agent launcher](recovery.md#agents-on-a-shared-desktop)
+and its [operating instructions](../src/desktop/skills/macbox27/SKILL.md).
+It can start an existing desktop from MCP while the browser remains closed.
+The standalone setup below exposes the upstream Reims lifecycle tools.
+
 Use an MCP client with this local stdio server. Supply an absolute executable path and
 the same environment as the launching terminal. The command restricts the
 [Reims server](https://github.com/steelbrain/reims-vgpu/blob/master/docs/mcp-server.md) to

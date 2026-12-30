@@ -121,7 +121,7 @@ class Desktop(unittest.TestCase):
         unused = self.home / "should-not-exist"
         with patch.dict(os.environ, MACBOX_DESKTOP_HOME=str(unused)), patch(
                 "platform.release", return_value="7.0.0-48-generic"):
-            for command in ("start", "up", "video", "mcp"):
+            for command in ("start", "up", "video", "mcp", "on", "wake"):
                 with self.subTest(command=command), patch.object(sys, "argv", ["macbox", command]):
                     with self.assertRaisesRegex(ValueError, "7.2"):
                         main.main()

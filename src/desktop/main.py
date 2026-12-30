@@ -22,7 +22,7 @@ NOTICE = ("Apple restricts macOS virtualization to qualifying Apple hardware. "
 ACTIONS = ("screenshot", "click", "move", "scroll", "drag", "key", "type", "find", "wait",
            "record", "send", "receive", "logs", "suspend", "show")
 COMMANDS = ("up", "video", "plan", "install", "verify", "doctor", "start", "web", "portal",
-            "recover", "release", "status", "stats", "stop", "mcp", *ACTIONS)
+            "recover", "release", "wake", "on", "type-password", "status", "stats", "stop", "mcp", *ACTIONS)
 
 
 def free_memory():
@@ -195,8 +195,10 @@ def lookup(ctl):
     return next((entry for entry in vms if entry["name"] == VM), None)
 
 
-def start(ctl, home, path, *, video=None, translator_gib=0, ipsw=MACOS):
+def start(ctl, home, path, *, video=None, translator_gib=0, ipsw=MACOS, expected=None):
     vm = lookup(ctl)
+    if expected and (not vm or vm["state"] != "stopped" or vm["dir"] != expected["dir"]):
+        raise ValueError("VM registry changed during checks")
     if vm and vm["state"] == "running":
         if not path.is_socket():
             raise ValueError("VM running without its browser socket. Check 'macbox desktop show'.")
@@ -290,7 +292,7 @@ def main():
         if not report["rootstock_integrated"] or not report["doctor_passed"]:
             sys.exit(1)
         return
-    if cmd in ("up", "start", "video", "mcp"):
+    if cmd in ("up", "start", "video", "mcp", "on", "wake"):
         # The upstream MCP server can start and resume VMs without going through start().
         check_kernel()
         if (home / "recovery.toml").exists():
@@ -318,7 +320,14 @@ def main():
                               stdin=subprocess.DEVNULL if arguments[0] == "doctor" else None,
                               stdout=subprocess.PIPE if capture else None, check=True).stdout
 
-    if cmd in ("up", "start", "install", "video", "recover", "release"):
+    if cmd == "type-password":
+        import agent
+        return agent.type_password(home, binary, env)
+    if cmd == "on":
+        import agent
+        print(agent.power_on(ctl, home, env))
+        return
+    if cmd in ("up", "start", "install", "video", "recover", "release", "wake"):
         with (home / ".lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -326,10 +335,10 @@ def main():
                 raise ValueError("Another install or start is still in progress") from None
             if external and not binary.is_file():
                 raise ValueError(f"Missing reims-ctl in {release}/bin")
-            if cmd in ("recover", "release"):
+            if cmd in ("recover", "release", "wake"):
                 import recovery
-                if cmd == "recover":
-                    recovery.run(ctl, home, release, env)
+                if cmd != "release":
+                    recovery.run(ctl, home, release, env, existing_only=cmd == "wake")
                 else:
                     recovery.stop_owned(ctl, home)
                 return
@@ -378,9 +387,8 @@ def main():
         print(json.dumps(stats.sample(lookup(ctl), int(args.args[0]) if args.args else 5)))
     elif cmd == "mcp":
         if (home / "recovery.toml").exists():
-            vm = lookup(ctl)
-            if not vm or vm["state"] != "running":
-                raise ValueError("Wait for recovery to start the managed desktop before attaching MCP")
+            import agent
+            return agent.serve(ctl, home, binary, env)
         os.execve(binary, [str(binary), "mcp-server", VM], env)
     elif cmd == "stop":
         ctl("stop", VM, "--timeout", "0")

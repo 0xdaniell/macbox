@@ -158,6 +158,13 @@ def smoke(tmp, release, assets=None, arm=False):
             server = [release / "bin/reims-ctl", "mcp-server", main.VM]
         else:
             server = [*CLI, "mcp"]
+            import recovery
+            try:
+                recovery.kernel_ready()
+            except recovery.Hold:
+                pass
+            else:
+                (tmp / "recovery.toml").write_text("authorized = false\n")
         proc = sp.Popen(server, env=main.environment(tmp), stdout=sp.PIPE, stdin=sp.PIPE, bufsize=0)
         children.append(proc)
         mcp(proc, "initialize", dict(protocolVersion="2025-06-18", capabilities={},
@@ -167,9 +174,14 @@ def smoke(tmp, release, assets=None, arm=False):
         tools = {entry["name"] for entry in info["tools"]}
         assert {"screenshot", "type_text", "click", "drag", "vm_status", "wait"} <= tools
         print(f"MCP advertised {len(tools)} tools")
+        if (tmp / "recovery.toml").exists():
+            assert "release_control" in tools and "go_back" not in tools
+            assert "start_vm" in tools and "suspend_vm" not in tools
         shot = mcp(proc, "tools/call", dict(name="screenshot", arguments=dict(vm="macbox27")), 3)
         assert any(c["type"] == "image" for c in shot["content"])
         mcp(proc, "tools/call", dict(name="type_text", arguments=dict(vm="macbox27", text="agent")), 4)
+        if "release_control" in tools:
+            mcp(proc, "tools/call", dict(name="release_control", arguments={}), 5)
         deadline = time.monotonic() + 2
         while (tmp / "keys").stat().st_size < 6 and time.monotonic() < deadline:
             time.sleep(.01)

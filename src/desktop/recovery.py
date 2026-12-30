@@ -106,10 +106,15 @@ def restore_image(home):
     return str(path.resolve())
 
 
-def boot(ctl, home, release, env):
+def boot(ctl, home, release, env, *, existing_only=False):
     config = tomllib.loads((home / "recovery.toml").read_text())
     kernel_ready()
     vm = main.lookup(ctl)
+    if existing_only:
+        if not vm or Path(vm["dir"]).resolve() != home / "data/vms" / main.VM:
+            raise Hold("failed", "No registered desktop here. Only recovery can restore it.")
+        if (home / "restore.started").exists():
+            raise Hold("failed", "Inspect the previous restore before continuing")
     if vm and vm["state"] == "running":
         if not main.check_path(home).is_socket():
             raise Hold("failed", "Running VM has no display socket")
@@ -152,7 +157,7 @@ def boot(ctl, home, release, env):
         return ctl(action, *args, **kwargs)
 
     main.start(guarded, home, main.check_path(home), video=video, translator_gib=4,
-               ipsw=image or main.MACOS)
+               ipsw=image or main.MACOS, expected=vm)
     running = main.lookup(ctl)
     if not running or running["state"] != "running" or not running.get("pid"):
         raise Hold("failed", "Reims did not report a running guest after startup")
@@ -176,9 +181,9 @@ def stop_owned(ctl, home):
     marker.unlink()
 
 
-def run(ctl, home, release, env):
+def run(ctl, home, release, env, *, existing_only=False):
     try:
-        boot(ctl, home, release, env)
+        boot(ctl, home, release, env, existing_only=existing_only)
     except Hold as error:
         progress(home, error.stage)
         print(error, flush=True)

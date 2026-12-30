@@ -1,6 +1,10 @@
 # For an agent setting up macbox
 
-For a macOS 27 desktop or browser and MCP access to that desktop, start with
+If `command -v macbox27` finds an installed managed desktop, use `macbox27 status` and
+[the shared Mac skill](src/desktop/skills/macbox27/SKILL.md). It points at the installed VM.
+A checkout with different environment variables can create a second disk.
+
+For a new macOS 27 desktop or browser and MCP access to that desktop, start with
 `./macbox desktop plan` and [docs/desktop.md](docs/desktop.md). Use `desktop` subcommands
 throughout. They use their own VM, disk, browser port and registry. Keep the Linux kernel
 guard in place because older kernels can corrupt guest memory. Check the license and ask before

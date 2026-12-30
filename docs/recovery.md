@@ -136,8 +136,9 @@ It refuses malformed data, data from before this boot and samples over
 must be on that filesystem. Space and RAM holds retry every five minutes.
 Kernel, authorization, failed verification and incomplete restore holds
 require investigation. Check `$H/stage` and the journal, since a held unit
-can be active with no guest. With `recovery.toml` present, interactive starts
-and MCP only attach to a running guest. After correcting a hold, confirm the
+can be active with no guest. With `recovery.toml` present, ordinary interactive starts
+only attach to a running guest. The guarded agent startup below can boot an existing disk.
+After correcting a hold, confirm the
 guest is stopped and no restore is underway before restarting the recovery
 service. The service stops its own guest on a restart.
 
@@ -197,7 +198,47 @@ journalctl --user -u macbox-recovery.service -u macbox-portal.service -n 50
 "$H/desktop" stats 30
 ```
 
-Use `$H/desktop mcp` as a trusted project-scoped stdio server after boot.
+## Agents on a shared desktop
+
+Pin the agent tools separately from the recovery and portal revisions. Use a
+fresh link on first installation, with the same private home and revision as above.
+
+```sh
+ln -s "app-$revision" "$H/agent-app"
+install -m 700 src/desktop/systemd/desktop "$H/agent"
+ln -s "$H/agent" "$HOME/.local/bin/macbox27"
+macbox27 status
+```
+
+Register the absolute path to `$H/agent` with argument `mcp` as an on-demand
+local stdio server in trusted projects. The [agent skill](../src/desktop/skills/macbox27/SKILL.md)
+can also be linked from the pinned tree. Anyone with this access can see and
+operate the same Mac. This is cooperative scheduling, not a security boundary.
+
+Opening MCP leaves the Mac off until `start_vm` or `macbox27 on`.
+Both check the same installed registry. A stopped guest starts in a user systemd
+scope so the display outlives the client. Startup takes the recovery lock, checks
+the kernel, authorization, space, memory and Reims again and never restores a disk.
+It preserves suspended guests. A running guest is left in place. The browser
+encoder only runs for a video viewer. The compositor stays available for reconnects.
+
+The first input or file operation holds an advisory lock until `release_control`,
+client exit or 45 seconds after the last such operation. Screenshots remain available.
+This does not exclude browser or raw CLI input. MCP hides restore, snapshot rollback,
+suspend and forced shutdown. Normal shutdown is refused during an active video session.
+
+Optional local login uses a private `$H/macbox-login.cred` encrypted with
+`systemd-creds --user encrypt --name=macbox-login`. Supply a JSON object with
+`username` and `password` over stdin from a trusted local credential source.
+Keep a separate owner-controlled recovery copy in case the host key changes.
+All clients with the same Linux identity can decrypt this credential. The CLI
+`type-password` sends only the printable ASCII password over stdin, without
+Return. It cannot tell which window is focused. Follow the skill before using it.
+
+Removing the client's MCP entry, launcher link and skill link rolls back agent
+access without stopping the VM. Restore the previous pinned agent link for a downgrade.
+
+## Verify and retire
 Check screenshots and input through both transports on a clean user desktop.
 The [recording procedure](../src/bench/desktop/demo.md) verifies ordered
 browser and MCP changes in the saved video. Measure the complete service

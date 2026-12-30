@@ -78,6 +78,47 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.calls, ["list"])
         self.assertEqual(self.stage.read_text().strip(), "ready")
 
+    def test_agent_wake_cannot_install_or_resume(self):
+        def wake():
+            recovery.boot(self.ctl, self.home, self.home / "release", {}, existing_only=True)
+
+        with self.assertRaisesRegex(recovery.Hold, "Only recovery"):
+            wake()
+        self.vm = dict(name=main.VM, state="suspended", dir=str(self.root))
+        with self.assertRaisesRegex(recovery.Hold, "suspended"):
+            wake()
+        self.vm["state"] = "stopped"
+        self.marker.touch()
+        with self.assertRaisesRegex(recovery.Hold, "previous restore"):
+            wake()
+        self.marker.unlink()
+        self.root.mkdir(parents=True)
+        (self.root / "vm.toml").write_text("memory_mib=8192")
+        self.image.unlink()
+        self.ram.return_value = 12
+        with self.assertRaisesRegex(recovery.Hold, "13 GiB"):
+            wake()
+        self.ram.return_value = 20
+        self.budget.return_value = 3 << 30
+        with self.assertRaisesRegex(recovery.Hold, "90% limit"):
+            wake()
+        self.budget.return_value = 5 << 30
+        self.assertEqual(set(self.calls), {"list"})
+        wake()
+        wake()
+        self.assertEqual(self.calls.count("start"), 1)
+        self.assertNotIn("create", self.calls)
+        self.assertEqual((self.home / "managed").read_text(), recovery.identity(self.vm))
+
+    def test_agent_wake_lost_registration(self):
+        self.vm = dict(name=main.VM, state="stopped", dir=str(self.root))
+        self.root.mkdir(parents=True)
+        (self.root / "vm.toml").write_text("memory_mib=8192")
+        with patch.object(main, "lookup", side_effect=[self.vm, None]), \
+                self.assertRaisesRegex(ValueError, "registry changed"):
+            recovery.boot(self.ctl, self.home, self.home / "release", {}, existing_only=True)
+        self.assertEqual(self.calls, [])
+
     def test_running_kernel_patch_level_gates_everything(self):
         for base in [None, "7.0.14", "7.3.7", "7.3.8"]:
             self.kernel.return_value["kernel_base"] = base
