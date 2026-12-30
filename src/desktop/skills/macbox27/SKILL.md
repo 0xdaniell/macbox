@@ -1,6 +1,6 @@
 ---
 name: macbox27
-description: Use for the shared macOS 27 MacBox VM on Linux. Turn on the Mac, work in Finder and real macOS apps, control the desktop, exchange files and take screenshots or short recordings directly through macbox27 MCP. No browser required.
+description: Use for the shared macOS 27 MacBox VM on Linux. Start the Mac, use Xcode and Mac apps, transfer files and take screenshots or short recordings through macbox27 MCP without a browser.
 ---
 
 This Mac has one desktop. Use the installed `macbox27` launcher and MCP server for the same VM. Do not start another VM from a checkout. For a simulator task use the platform's device tools.
@@ -12,6 +12,14 @@ This Mac has one desktop. Use the installed `macbox27` launcher and MCP server f
 5. Only when requested, use `record` or `do` with `record` to capture a short private animated PNG. The current Reims recorder has no audio or pointer and a limit of 10 fps and 60 seconds. Use an absolute, unused path in a private directory. Do not record credentials or private windows. For authorized files use `send_files` or `receive_files` if supported by this guest. Verify delivery on both sides.
 6. MCP reserves input and file transfers on first use. If busy, wait for the other agent. Call `release_control` on completion or handoff, even after viewing. It frees the picture cache. Take a new screenshot when you resume. Release is automatic on disconnect or after 45 seconds without input. Browser and direct shell operators are outside this lock.
 7. Leave other people's work alone. Do not stop the shared Mac on disconnect. Only when the owner wants shutdown, confirm work is saved, the browser is disconnected and other users are done. Use `stop_vm` without forced options. Resolve save prompts and verify `vm_status`. Use `macbox27 stats 15` for passive VM counters.
+
+### Xcode and tests
+
+Check `xcode-select -p`, `xcodebuild -version` and `xcodebuild -checkFirstLaunchStatus` inside the Mac. Use the project's scheme and `xcodebuild -scheme NAME -showdestinations` to check for an eligible iPhone. A simulator SDK or a generic destination alone cannot run XCTest.
+
+Use a fresh working directory for each build. Files sent to the guest are read-only. Copy the project to writable storage first. Check commands before Return and verify the exit code and test count. During heavy disk activity Terminal input can lose characters. Prefer transferring a reviewed script to retyping long commands.
+
+For interactive iPhone control use the platform's device tools. For unattended CI use a dedicated guest. The shared Mac contains the owner's desktop and account data.
 
 ### Screenshots
 

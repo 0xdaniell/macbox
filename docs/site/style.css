@@ -157,7 +157,10 @@ pre.diagram { font-size: 13px; line-height: 1.6; }
 .trio .tile h3 { font-size: 1.3rem; }
 
 /* get started */
-pre.prompt { background: var(--alt); color: var(--ink); border-radius: var(--r); padding: 22px 76px 22px 24px; font: 15.5px/1.6 var(--mono); white-space: pre-wrap; }
+pre.prompt { background: var(--alt); color: var(--ink); border-radius: var(--r); padding: 22px 76px 22px 24px; font: 15.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 500px) {
+  .needs pre:not(.diagram), pre.prompt { padding: 46px 16px 18px; }
+}
 pre.prompt .copy { color: var(--ink2); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .needs { margin-top: 40px; padding-top: 32px; border-top: 1px solid var(--line); }
 .checks { list-style: none; padding: 0; margin: 0 0 1.2em; }

@@ -1,11 +1,11 @@
-title: macbox: give your AI agents a Mac and iOS Simulators on Linux
-description: macbox runs macOS, Xcode and iOS Simulators on your Linux machine with your own GPU, so Claude Code, Codex and T3 Code can build, tap and test your iPhone app.
+title: MacBox | Give your coding agents a Mac on Linux
+description: Give Claude Code, Codex or T3 Code a Mac desktop on Linux. Run Mac apps through MCP, work with Xcode and test iPhone apps in a simulator.
 ---
 <section class="hero">
   <div class="wrap">
     <p class="eyebrow">macbox</p>
     <h1>Give your agents a&nbsp;Mac.</h1>
-    <p class="sub">macOS, Xcode and real iPhone simulators at up to 120&nbsp;fps, on your Linux machine and its own GPU. Your coding agent builds the app, taps through it and checks it for itself.</p>
+    <p class="sub">Your agent can open Mac apps, build with Xcode and check an iPhone app in Simulator. Join the desktop in a browser or let the agent work through MCP.</p>
     <div class="ctas">
       <a class="btn" href="#get-started">Get started</a>
       <a class="more-link" href="https://github.com/0xdaniell/macbox">View on GitHub</a>
@@ -29,36 +29,24 @@ description: macbox runs macOS, Xcode and iOS Simulators on your Linux machine w
   <div class="wrap narrow">
     <header class="head">
       <h2>Let your agent set it&nbsp;up.</h2>
-      <p>macbox is written so an agent can do the whole install, the clicks in macOS's setup screens included. Paste this into Claude Code, Codex or T3 Code:</p>
+      <p>Ask your agent to check for an existing Mac first. For a new installation, choose the desktop or the simulator pool.</p>
     </header>
-<pre class="prompt"><code>Set up macbox on this machine: https://github.com/0xdaniell/macbox. Follow its AGENTS.md and ask me before changing the host.</code></pre>
-    <p class="muted">It asks before it installs anything on the host, and needs two things from you: a macOS password, which you type into the VM's screen, and the Xcode download from Apple, which needs your Apple Account. Plan on an afternoon, mostly downloads and builds.</p>
+<pre class="prompt"><code>Set up https://github.com/0xdaniell/macbox for me. Follow AGENTS.md. Check for an existing Mac first and ask before changing the host.</code></pre>
     <div class="needs">
-      <h3>You'll need</h3>
-      <ul class="checks">
-        <li>Linux on an x86-64 CPU with KVM and AVX2</li>
-        <li>An Intel or AMD GPU with Mesa's Vulkan driver, or NVIDIA with NVIDIA Container Toolkit (experimental)</li>
-        <li>16 GB of RAM and about 150 GB free on an SSD</li>
-        <li>Docker (rootless is fine) or Podman</li>
-      </ul>
-      <p class="note">macbox runs macOS 26 and iOS 26 simulators: the last versions Apple makes for Intel. The NVIDIA setup needs Docker. AMD is supported upstream but untested here.</p>
+      <h3>macOS 27 desktop</h3>
+      <p>Use MCP for Mac apps, file transfers and screenshots. Join the same session in a browser. We built and ran a Swift app with Xcode 27.3 and verified Metal output on this experimental ARM64 guest.</p>
+<pre><code>./macbox desktop plan</code></pre>
+      <p class="note">Start with a host check. Plan storage for Xcode and simulator runtimes before restoring macOS. <a href="https://github.com/0xdaniell/macbox/blob/main/docs/desktop.md">Desktop setup</a> · <a href="https://github.com/0xdaniell/macbox/blob/main/docs/agents.md">Agent guide</a></p>
     </div>
-    <details class="more">
-      <summary>Or do it yourself</summary>
-<pre><code>git clone https://github.com/0xdaniell/macbox && cd macbox
-./macbox init      <span class="c"># config and an SSH key</span>
-./macbox doctor    <span class="c"># checks KVM, the GPU, Docker, disk</span>
-./macbox build     <span class="c"># the GPU stack (20 to 60 min)</span>
-./macbox create    <span class="c"># a VM; macOS downloads from Apple</span>
-./macbox up        <span class="c"># the screen: http://127.0.0.1:6081/</span>
-./macbox next      <span class="c"># what's done, and the next step</span></code></pre>
-      <p class="note"><code>./macbox next</code> always says what's done and what's next. <a href="https://github.com/0xdaniell/macbox/blob/main/docs/setup.md">The full walkthrough</a></p>
-    </details>
+    <div class="needs">
+      <h3>macOS 26 simulator pool</h3>
+      <p>The Tahoe guest uses Docker, Xcode 26 and iOS 26. Each checkout can claim an iPhone simulator. The screenshot above shows this setup.</p>
+      <p class="note"><a href="https://github.com/0xdaniell/macbox/blob/main/docs/setup.md">Tahoe setup and updates</a></p>
+    </div>
     <div class="needs" id="update">
-      <h3>Already have macbox? Update it</h3>
-      <p>Paste this into your agent. It pulls the new version, rebuilds what changed, and asks before it restarts the VM:</p>
-<pre class="prompt"><code>Update macbox on this machine to the latest version: https://github.com/0xdaniell/macbox. Follow the "Updating" section of its AGENTS.md and ask me before you restart the VM or change the host.</code></pre>
-      <p class="note">By hand: <a href="https://github.com/0xdaniell/macbox/blob/main/docs/setup.md#updating">docs/setup.md, Updating</a>.</p>
+      <h3>Continuous integration</h3>
+      <p>Use a hosted Xcode runner for pull requests. Reserve a dedicated MacBox guest for trusted jobs that need the local Mac or GPU.</p>
+      <p class="note"><a href="https://github.com/0xdaniell/macbox/blob/main/docs/ci.md">CI guide and timings</a></p>
     </div>
   </div>
 </section>

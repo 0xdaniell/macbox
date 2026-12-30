@@ -57,7 +57,8 @@ def benchmark(work, args, report):
         return result.stdout
 
     shutil.copyfile(SOURCE / "Package.swift", work / "Package.swift")
-    shutil.copytree(SOURCE / "Sources", work / "Sources")
+    for directory in ("Sources", "Tests"):
+        shutil.copytree(SOURCE / directory, work / directory)
     source = work / "Sources" / APP / "Revision.swift"
     text = "".join(f"{i} MacBox café שלום Swift {i % 13}\n" for i in range(4096))
     (work / "input.txt").write_bytes(text.encode())

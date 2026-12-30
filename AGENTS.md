@@ -1,8 +1,15 @@
-# For an agent setting up macbox
+# Give an agent a Mac
 
 If `command -v macbox27` finds an installed managed desktop, use `macbox27 status` and
 [the shared Mac skill](src/desktop/skills/macbox27/SKILL.md). It points at the installed VM.
 A checkout with different environment variables can create a second disk.
+
+Choose the task before installing anything. For a Mac app, work on the existing
+desktop with MCP. For Xcode builds, check the selected developer directory,
+first launch and the required simulator runtime in the guest. Get the owner's
+approval for Apple terms and leave personal sign-ins to them.
+For automated tests follow [the CI guide](docs/ci.md).
+Keep public jobs on hosted runners. The shared desktop contains private state.
 
 For a new macOS 27 desktop or browser and MCP access to that desktop, start with
 `./macbox desktop plan` and [docs/desktop.md](docs/desktop.md). Use `desktop` subcommands
@@ -11,6 +18,9 @@ guard in place because older kernels can corrupt guest memory. Check the license
 changing the host. A passing Linux test guest says nothing about macOS desktop performance.
 
 ## macOS 26 Tahoe with Docker
+
+The commands below, including `next`, `pool` and the update procedure, apply only
+to the Intel Tahoe VM. Use them when the owner chooses that environment.
 
 You're asked to give this Linux host a macOS VM with Xcode, iOS Simulators and T3 Code's Device
 panel. You can do almost all of it yourself, including the steps in macOS's GUI. Work through

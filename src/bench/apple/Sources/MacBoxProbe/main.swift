@@ -1,18 +1,11 @@
 import Foundation
-
-struct Index: Codable {
-    let version: Int
-    let bytes: Int
-    let words: [String: Int]
-}
+#if SWIFT_PACKAGE
+import DocumentIndex
+#endif
 
 func index(_ input: URL) throws {
     let text = try String(contentsOf: input, encoding: .utf8)
-    var words: [String: Int] = [:]
-    for word in text.split(whereSeparator: { $0.isWhitespace }) {
-        words[String(word), default: 0] += 1
-    }
-    let document = Index(version: revision(), bytes: text.utf8.count, words: words)
+    let document = DocumentIndex(text, version: revision())
     FileHandle.standardOutput.write(try JSONEncoder().encode(document))
 }
 

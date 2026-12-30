@@ -1,6 +1,30 @@
-# Agents
+# Give an agent a Mac
 
-For the macOS 27 desktop, see [browser and agent control](desktop.md#agents). The rest of this page covers Tahoe.
+## Work on macOS 27
+
+Use the [managed desktop](recovery.md#agents-on-a-shared-desktop) when agents
+share a Mac. Install the [MacBox skill](../src/desktop/skills/macbox27/SKILL.md)
+with the MCP server. For a single user the [standalone setup](desktop.md#agents)
+can expose the full Reims lifecycle instead.
+
+1. Read `vm_status`. If the managed Mac is off, use `start_vm` with `vm` set to
+   `macbox27`. It starts the existing installation. Check the screen before input.
+2. Use a full screenshot to locate the app, then `area` for the window or control
+   you need. Give clicks the returned view number and coordinates in that image.
+3. Check the app's output. For longer commands transfer a reviewed script with
+   `send_files`, verify the command before Return and check the exit status.
+   During high I/O we observed missing and repeated characters in Terminal.
+4. Call `release_control` at handoff, even after screenshots. This drops the
+   picture cache. Other agents need a fresh view. The browser is optional.
+
+There is one keyboard and one desktop. A managed MCP input lease coordinates
+agents, but a person in the browser can still take focus. Use a dedicated
+[CI worker](ci.md) for unattended builds. Xcode, first launch and iOS simulator
+runtimes are separate setup steps.
+
+## Work on macOS 26 Tahoe
+
+Everything below uses the Docker guest, its SSH connection and the simulator pool.
 
 macbox is built so that coding agents (Claude Code, Codex, and agents inside T3 Code) can run and
 check iOS apps on their own, the way a developer would on a Mac: build, open, tap, look, record,

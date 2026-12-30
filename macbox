@@ -820,9 +820,11 @@ cmd_backup() {
 
 cmd_help() {
   cat <<EOF
-macbox: a full macOS VM with GPU acceleration, Xcode, iOS Simulators and T3 Code, on Linux + Docker
+MacBox gives coding agents a Mac on Linux. See docs/agents.md and docs/ci.md.
 
 Experimental macOS 27 desktop (docs/desktop.md):
+  macbox desktop plan         inspect prerequisites without starting a VM
+  macbox desktop mcp          connect an agent directly, without a browser
   macbox desktop              install, restore or resume, and serve the desktop on loopback
   macbox desktop --help       preflight, browser, MCP and VM commands
 

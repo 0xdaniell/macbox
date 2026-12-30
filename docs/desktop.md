@@ -4,8 +4,10 @@
 [upstream experiment](https://github.com/steelbrain/experiment-macOS-arm64-on-linux-x86)
 reached Finder and ran a Metal app on macOS 27.2.1 with a Radeon 780M. It reported dropped
 frames. We have verified the Linux tools, CPU translation and browser and agent transports.
-Our [macOS 27.3.1 restore](measurements/viewer-2026-12-30.md) reached Setup Assistant
-under Rootstock. Guest Metal and everyday desktop speed still need application tests.
+Our [macOS 27.3.1 restore](measurements/viewer-2026-12-30.md) reached Finder under
+Rootstock. We [built and ran a Swift application with Xcode 27.3](ci.md#measured-on-macbox),
+checked incremental builds, converted a document and verified Metal output.
+Use the [iPhone test](ci.md#check-a-mac) to check the simulator separately.
 See the [December 29 migration results](measurements/migration-2026-12-29.md)
 for the source build, Intel GPU tests and measured limitations.
 

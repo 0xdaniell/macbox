@@ -9,10 +9,30 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "bench"))
-from apple import run
+from apple import run, simulator
 
 
 class AppleChecks(unittest.TestCase):
+    def test_only_choose_an_eligible_iphone(self):
+        uuid = "F4886195-6532-4FF0-B8E0-056BFAEFCAE8"
+        other = "BED91662-A098-4941-8685-B229F0D848FA"
+        listing = f"""
+            {{ platform:iOS, id:{other}, name:iPhone }}
+            {{ platform:iOS Simulator, id:{other}, OS:27.0, name:iPad }}
+            {{ platform:iOS Simulator, id:{other}, name:iPhone 17, error:missing runtime }}
+        """
+        iphone = f"{{ platform:iOS Simulator, arch:arm64, id:{uuid}, OS:27.1, name:iPhone 18 }}"
+        self.assertEqual(simulator.destination(listing + iphone), uuid)
+        with self.assertRaisesRegex(ValueError, "No eligible"):
+            simulator.destination(listing + "Ineligible destinations for the scheme:\n" + iphone)
+
+    def test_empty_or_failed_xctest_run_cannot_pass(self):
+        passed = dict(result="Passed", failedTests=0, passedTests=2)
+        simulator.verify(passed)
+        for update in (dict(passedTests=0), dict(passedTests=1), dict(failedTests=1), dict(result="Failed")):
+            with self.assertRaises(ValueError):
+                simulator.verify(passed | update)
+
     def test_rejects_last_corrupt_pixel_and_stale_frame(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)

@@ -39,7 +39,15 @@ false. Compare like modes, OS and SDK versions, architecture and CPU budgets.
 Keep multiple independent runs and record host load. A fresh project can
 still benefit from a warm filesystem cache.
 
-## Atlas checks on December 29
+## CI and simulator coverage
+
+The [CI guide](../../../docs/ci.md) covers a shorter check with `smoke.sh`,
+the iPhone simulator XCTest target, hosted runners and the
+[December 30 Xcode 27.3 measurements](../../../docs/ci.md#measured-on-macbox).
+For the portable document tests run `swift test --package-path src/bench/apple`
+from the repository root. An iPhone test requires macOS and an installed runtime.
+
+## Linux checks on December 29
 
 [Both Linux trials](../../../docs/measurements/apple-2026-12-29.jsonl) used
 Swift 6.4.4 on x86-64 with `--swiftpm --edits 7`. The preliminary CLI used
@@ -49,14 +57,15 @@ errors, the verified edit-to-result median was 1,022 ms across seven edits
 trials. These runs cannot establish a speedup or predict Mac performance.
 
 The same sources linked for both Mac architectures with the existing
-macOS 27.3 SDK. To repeat the **compile-only** check on Atlas with that
-toolchain, run the following from the repository root.
+macOS 27.3 SDK. To repeat the **compile-only** check with an installed Darwin
+SDK bundle and x86Sim toolchain, set `DARWIN_BUNDLE` to the artifact bundle
+directory and run the following from the repository root.
 
 ```bash
 (
   set -eu
   eval "$(x86sim dev env)"
-  root=/srv/projects/x86sim/dev/.config/swiftpm/swift-sdks/darwin.artifactbundle
+  root="${DARWIN_BUNDLE:?Set the path to darwin.artifactbundle}"
   sdk="$root/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk"
   lib="$root/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift"
   work=$(mktemp -d "${TMPDIR:?}/macbox-cross.XXXXXXXX")
@@ -67,7 +76,7 @@ toolchain, run the following from the repository root.
       -module-cache-path "$work/cache-$arch" -use-ld="$root/toolset/bin/ld64.lld" \
       -Xlinker -platform_version -Xlinker macos -Xlinker 13.0 -Xlinker 27.3 \
       -Xfrontend -enable-cross-import-overlays \
-      src/bench/apple/Sources/MacBoxProbe/*.swift -o "$work/probe-$arch"
+      src/bench/apple/Sources/*/*.swift -o "$work/probe-$arch"
     file "$work/probe-$arch"
     llvm-objdump --macho --private-headers "$work/probe-$arch" | grep -A7 LC_BUILD_VERSION
     llvm-objdump --macho --dylibs-used "$work/probe-$arch" | grep -E '(Metal|Foundation)\.framework'
@@ -78,5 +87,5 @@ toolchain, run the following from the repository root.
 SwiftPM's `--swift-sdk` lookup failed for both Mac triples on Atlas.
 Selecting the Darwin bundle's linker and passing the platform version
 explicitly worked. The executable headers and framework dependencies were
-checked. Running those binaries, compiling the embedded shader, Xcode and
-the document converter still need a Mac runtime.
+checked. The December 30 trials also ran the ARM64 binary in macOS and
+verified the shader output and the document conversion.
