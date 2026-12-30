@@ -14,17 +14,22 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Check launcher
         run: |
           bash -n macbox
+          bash -n src/bench/apple/smoke.sh
           for script in src/bench/desktop/*.cjs; do node --check "$script"; done
           bash -n src/desktop/systemd/desktop
           bash -n src/desktop/systemd/notify
           for recipe in src/bench/desktop/*.sh; do bash -n "$recipe"; done
           python3 -m compileall -q src/bench/desktop src/bench/apple
+      - name: Check the portable Swift library on Linux
+        run: swift test --package-path src/bench/apple --scratch-path "$RUNNER_TEMP/apple-tests"
       - name: Install desktop tools and browser test dependencies
         run: |
           sudo apt-get update -qq

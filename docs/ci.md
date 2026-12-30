@@ -7,9 +7,10 @@ interactive desktop separate from unattended jobs.
 
 ## Pull requests
 
-- [Desktop](../.github/workflows/desktop.yml) checks the launcher, browser and MCP
-  against a disposable QEMU guest on Ubuntu. It can catch a broken transport
-  without downloading macOS. It cannot tell whether an Apple application runs.
+- [Desktop](../.github/workflows/desktop.yml) runs the portable Swift tests on
+  Ubuntu and checks the launcher, browser and MCP against a disposable QEMU
+  guest. It can catch a broken transport without downloading macOS. It cannot
+  tell whether an Apple application runs.
 - [Apple Silicon reference](../.github/workflows/apple-reference.yml) runs on
   [GitHub's Xcode 27 image](https://blog.github.com/changelog/2026-10-15-xcode-27-runner-image-generally-available/).
   Changes to the Apple or translation benchmarks and this workflow trigger it.
@@ -23,6 +24,9 @@ interactive desktop separate from unattended jobs.
 Each pull request uses a fresh hosted worker. A newer revision cancels an
 obsolete Apple benchmark. Runtime on the worker excludes time in GitHub's
 queue, provisioning and checkout. Measure both before choosing a CI service.
+Running the full guest inside an Ubuntu job would also require a licensed
+machine, a compatible kernel, KVM, GPU access and enough storage for a restore.
+The public workflow uses Xcode directly on a hosted Mac.
 
 ## Check a Mac
 
@@ -134,3 +138,52 @@ seconds repeating the same command. Three separate runs of
 readback. File transfer, VM startup and queueing were outside these times.
 This path exercises the Mac binary and frameworks. Keep the Xcode job for
 project configuration, dependency resolution and incremental build coverage.
+
+A separate `smoke.sh --metal` invocation compiled inside the guest with a new
+module cache. It took 19.311 seconds including 14.517 seconds in `swiftc`.
+The simulator runtime was downloading concurrently. These different workload
+and cache conditions preclude a direct speed comparison.
+
+### iOS 27.3 simulator
+
+The guest had six vCPUs, 8 GiB configured RAM and the iOS 27.3 (24C64) runtime.
+An initial `build-for-testing` with a generic destination and the library scheme
+returned zero. An actual iPhone run then failed because that scheme had no test
+action. We used the package scheme `MacBoxProbe-Package` and checked the
+`.xcresult` summary. Both tests exercise the library on iOS, including Unicode
+text, JSON encoding and an empty document.
+
+| iPhone 17, arm64, seconds | First run | Repeat |
+| --- | ---: | ---: |
+| Destination discovery and setup | 2.524 | 3.902 |
+| Build and test command | 138.337 | 108.702 |
+| Total through result verification | 146.630 | 113.726 |
+| Xcode's testing interval within the command | 122.115 | 91.003 |
+| XCTest suite elapsed within that interval | 7.011 | 6.661 |
+| Tests passed | 2 of 2 | 2 of 2 |
+
+Each run started with fresh DerivedData and used the same installed device.
+The first followed runtime installation and a generic build attempt. We did
+not control simulator boot state or clear OS caches between runs. The test
+interval includes work outside the suite. These results do not isolate boot
+time or translation overhead.
+
+During a 42-second window in the first iPhone run, the VM averaged 5.89 host
+CPU cores and reported 11,750 MiB PSS. A 14-second window in the repeat
+averaged 5.88 cores with 11,811 MiB PSS. Those are busy samples of the whole
+VM, including the desktop and translation engine. There was no connected
+browser or measured video engine time. In a 15-second sample after the jobs
+with Xcode's welcome window open, the VM used 0.069 cores and reported
+11,817 MiB PSS. Run `macbox27 stats 30` alongside a job to sample a managed VM.
+
+For this package, batch iOS cases into one test invocation. The two test
+methods combined took just 3.21 seconds in the repeat run. Running separate
+simulator jobs for every edit would spend most of the time outside those
+methods. Use `swift test --package-path src/bench/apple` for fast portable
+feedback, then check the Apple-specific behavior on a Mac.
+
+On the same Linux host, Swift 6.4.4 ran the two portable XCTest cases in
+4.000 seconds including a fresh SwiftPM build, then 0.957 seconds reusing the
+scratch directory. Linux exercises the logic without iOS frameworks. The
+different build systems, destination and cache policy prevent using these
+numbers to estimate the cost of ARM translation.

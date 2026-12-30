@@ -7,7 +7,9 @@ frames. We have verified the Linux tools, CPU translation and browser and agent 
 Our [macOS 27.3.1 restore](measurements/viewer-2026-12-30.md) reached Finder under
 Rootstock. We [built and ran a Swift application with Xcode 27.3](ci.md#measured-on-macbox),
 checked incremental builds, converted a document and verified Metal output.
-Use the [iPhone test](ci.md#check-a-mac) to check the simulator separately.
+The [iPhone test](ci.md#check-a-mac) passed on an iOS 27.3 simulator. This
+checks a Swift package with XCTest. The Tahoe pool and Device panel integration
+remain specific to the Intel guest.
 See the [December 29 migration results](measurements/migration-2026-12-29.md)
 for the source build, Intel GPU tests and measured limitations.
 

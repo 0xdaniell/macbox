@@ -29,8 +29,8 @@ and simulator runtimes are separate Apple downloads.
 
 | Goal | Where to start | What to expect |
 | --- | --- | --- |
-| Operate Mac apps from Claude Code, Codex or T3 Code | [macOS 27 desktop](docs/desktop.md) | ARM64 guest, MCP input, screenshots, file transfer and private browser access. One shared desktop. |
-| Build and test iPhone apps with a simulator per checkout | [macOS 26 Tahoe](docs/setup.md) | Intel guest in Docker, Xcode 26, iOS 26, the `mac-sim` pool and [T3 Code's Device panel](docs/t3-code.md). |
+| Use Mac apps, Xcode 27 and iOS 27 XCTest from an agent | [macOS 27 desktop](docs/desktop.md) | ARM64 guest, MCP input, screenshots, file transfer and private browser access. One shared desktop. |
+| Give each checkout its own iPhone simulator | [macOS 26 Tahoe](docs/setup.md) | Intel guest in Docker, Xcode 26, iOS 26, the `mac-sim` pool and [T3 Code's Device panel](docs/t3-code.md). |
 | Check a pull request | [CI guide](docs/ci.md) | Linux checks and a hosted Xcode job. A dedicated MacBox guest can run trusted work privately. |
 
 The macOS 27 path is experimental. [See what passed on the actual guest](docs/ci.md#measured-on-macbox)
@@ -110,9 +110,9 @@ separate checkouts claim simulators.
 
 ## Performance
 
-- **macOS 27** ran a Swift app built on Linux, converted a multilingual
-  document and rendered ten offscreen Metal frames. The first check took
-  2.54 seconds inside the running VM. [Measurements and scope](docs/ci.md#measured-on-macbox).
+- **macOS 27** built and ran a small Swift tool with Xcode 27.3. The median
+  edit took 4.39 seconds through receiving the result. Two XCTest cases
+  passed on an iOS 27.3 simulator. [Timings and scope](docs/ci.md#measured-on-macbox).
 - **Tahoe** reached 120 fps on an iPhone 17 Pro simulator at 3× on an Intel
   integrated GPU in GlassBench. [Frame timings and multi-device results](docs/performance.md).
 
@@ -138,4 +138,4 @@ The patches in `src/patches/` modify Reims vGPU and metal2vulkan, and stay under
 
 **MacBox is provided as is, without warranty, and the licensor disclaims liability to the extent permitted by law.** See the [license](LICENSE#no-liability) and the full [disclaimer](DISCLAIMER.md), including risks of data loss, security exposure and third-party license violations. Back up your data before use.
 
-MacBox ships no Apple software and grants no rights to it. Apple's macOS license restricts use to Apple-branded hardware; running macOS on other hardware can breach that license. Review the [applicable Apple terms](https://www.apple.com/legal/sla/) before installation. You are responsible for obtaining the rights needed for your use. MacBox is not affiliated with or endorsed by Apple Inc. 
+MacBox ships no Apple software and grants no rights to it. Apple's macOS license restricts use to Apple-branded hardware. Running macOS on other hardware can breach that license. Review the [applicable Apple terms](https://www.apple.com/legal/sla/) before installation. You are responsible for obtaining the rights needed for your use. MacBox is not affiliated with or endorsed by Apple Inc.

@@ -34,7 +34,7 @@ def main():
         shutil.copyfile(source / "Package.swift", work / "Package.swift")
         for name in ("Sources", "Tests"):
             shutil.copytree(source / name, work / name)
-        build = ["xcodebuild", "-scheme", "DocumentIndex", "-derivedDataPath", str(work / "derived")]
+        build = ["xcodebuild", "-scheme", "MacBoxProbe-Package", "-derivedDataPath", str(work / "derived")]
         listing = subprocess.check_output([*build, "-showdestinations"], cwd=work, text=True, timeout=120)
         device = destination(listing)
         bundle = work / "Tests.xcresult"
