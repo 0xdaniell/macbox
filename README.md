@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.png">
-    <img src="docs/images/hero.svg" alt="A PC opens like a box and a Mac rises out of it. Three iPhones step out of the Mac's screen, and a cursor starts using each one" width="320">
+    <img src="docs/images/hero.svg" alt="On a Linux screen someone types macbox up. A Mac desktop grows over it, and three iPhones running different apps lift off the screen" width="320">
   </picture>
 </p>
 
@@ -10,9 +10,9 @@
 <p align="center">Give your coding agents a Mac inside your Linux PC.<br>Xcode and the real iOS Simulator, drawn by your own GPU. No Mac and no cloud service.</p>
 
 <p align="center">
-  <a href="#what-you-need"><img alt="Runs on Linux, x86-64" src="https://img.shields.io/badge/runs%20on-Linux%20x86--64-5e5ce6"></a>
-  <a href="docs/architecture.md"><img alt="Inside: macOS 26 and Xcode 26" src="https://img.shields.io/badge/inside-macOS%2026%20%C2%B7%20Xcode%2026-5e5ce6"></a>
-  <a href="LICENSE"><img alt="License: PolyForm Noncommercial" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-5e5ce6"></a>
+  <a href="#what-you-need"><img alt="Runs on Linux, x86-64" src="https://img.shields.io/badge/runs%20on-Linux%20x86--64-2f6bff"></a>
+  <a href="docs/architecture.md"><img alt="Inside: macOS 26 and Xcode 26" src="https://img.shields.io/badge/inside-macOS%2026%20%C2%B7%20Xcode%2026-2f6bff"></a>
+  <a href="LICENSE"><img alt="License: PolyForm Noncommercial" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-2f6bff"></a>
 </p>
 
 <p align="center">
