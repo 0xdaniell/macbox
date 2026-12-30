@@ -224,6 +224,8 @@ encoder only runs for a video viewer. The compositor stays available for reconne
 
 The first input or file operation holds an advisory lock until `release_control`,
 client exit or 45 seconds after the last such operation. Screenshots remain available.
+Explicit release also drops the agent's Reims process and its picture history.
+The next action reopens the connection. Always use a new view after handoff.
 This does not exclude browser or raw CLI input. MCP hides restore, snapshot rollback,
 suspend and forced shutdown. Normal shutdown is refused during an active video session.
 

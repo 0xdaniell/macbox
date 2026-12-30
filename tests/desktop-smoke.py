@@ -182,6 +182,9 @@ def smoke(tmp, release, assets=None, arm=False):
         mcp(proc, "tools/call", dict(name="type_text", arguments=dict(vm="macbox27", text="agent")), 4)
         if "release_control" in tools:
             mcp(proc, "tools/call", dict(name="release_control", arguments={}), 5)
+            assert not Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().strip()
+            shot = mcp(proc, "tools/call", dict(name="screenshot", arguments=dict(vm="macbox27")), 6)
+            assert any(c["type"] == "image" for c in shot["content"])
         deadline = time.monotonic() + 2
         while (tmp / "keys").stat().st_size < 6 and time.monotonic() < deadline:
             time.sleep(.01)

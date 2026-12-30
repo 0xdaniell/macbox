@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import fcntl
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ READ = {"list_vms", "vm_status", "screenshot", "wait", "find", "vm_logs", "recor
 WRITE = {"click", "move", "drag", "scroll", "press_keys", "type_text", "do", "send_files", "receive_files",
          "stop_vm"}
 START = "Start the existing managed Mac if stopped. No restore or resume. Take a screenshot to check login."
-RELEASE = dict(name="release_control", description="Yield keyboard and pointer control to the next agent.",
+RELEASE = dict(name="release_control", description="Yield input and free cached pictures. Take a new screenshot before using coordinates again.",
                inputSchema=dict(type="object", properties={}, additionalProperties=False))
 
 
@@ -96,7 +97,7 @@ def dispatch(params, lock, wake):
     if name == "release_control":
         signal.alarm(0)
         fcntl.flock(lock, fcntl.LOCK_UN)
-        return message("Control released")
+        return message("Control released. Old views expired.")
     if name != "list_vms" and args.get("vm") != main.VM:
         return message("Select the managed desktop", True)
     if name == "start_vm":
@@ -122,7 +123,17 @@ def forward(server, line, request):
     server.stdin.flush()
     if "id" not in request:
         return
-    for data in server.stdout:
+    while data := server.stdout.readline(65536):
+        if request["method"] != "tools/list" and data.startswith(b'{"id":'):
+            while data:
+                sys.stdout.buffer.write(data)
+                if data.endswith(b"\n"):
+                    sys.stdout.buffer.flush()
+                    return
+                data = server.stdout.readline(65536)
+            break
+        if not data.endswith(b"\n"):
+            data += server.stdout.readline()
         response = json.loads(data)
         if request["method"] == "tools/list" and "result" in response:
             result = response["result"]
@@ -139,29 +150,45 @@ def serve(ctl, home, binary, env):
     def wake():
         return power_on(ctl, home, env)
 
-    with (home / ".control").open("a") as lock, subprocess.Popen(
-        [binary, "mcp-server", main.VM], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE
-    ) as server:
+    with (home / ".control").open("a") as lock, ExitStack() as stack:
         previous = signal.signal(signal.SIGALRM, lambda *_: fcntl.flock(lock, fcntl.LOCK_UN))
-        try:
-            for line in sys.stdin.buffer:
-                request = json.loads(line)
-                if request.get("method") == "tools/call":
-                    if "id" not in request:
-                        continue
-                    params = request.get("params", {})
-                    try:
-                        result = dispatch(params, lock, wake)
-                    except (ValueError, OSError, subprocess.SubprocessError) as error:
-                        result = message(str(error), True)
-                    if result is not None:
-                        reply(request, result)
-                        continue
-                    forward(server, line, request)
-                    if params["name"] in WRITE:
-                        signal.alarm(45)
-                else:
-                    forward(server, line, request)
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
+        stack.callback(signal.signal, signal.SIGALRM, previous)
+        stack.callback(signal.alarm, 0)
+        session = stack.enter_context(ExitStack())
+        server = None
+        init = None
+        for line in sys.stdin.buffer:
+            request = json.loads(line)
+            method = request.get("method")
+            if method == "tools/call":
+                if "id" not in request:
+                    continue
+                params = request.get("params", {})
+                try:
+                    result = dispatch(params, lock, wake)
+                except (ValueError, OSError, subprocess.SubprocessError) as error:
+                    result = message(str(error), True)
+                if result is not None:
+                    if params.get("name") == "release_control":
+                        session.close()
+                        server = None
+                    reply(request, result)
+                    continue
+            if server is None:
+                server = session.enter_context(subprocess.Popen(
+                    [binary, "mcp-server", main.VM], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+                ))
+                if init and method != "initialize":
+                    server.stdin.write(init)
+                    server.stdin.flush()
+                    for response in server.stdout:
+                        if "id" in json.loads(response):
+                            break
+                    else:
+                        raise ValueError("Reims did not reopen the session")
+                    server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+            if method == "initialize":
+                init = line
+            forward(server, line, request)
+            if method == "tools/call" and params["name"] in WRITE:
+                signal.alarm(45)
