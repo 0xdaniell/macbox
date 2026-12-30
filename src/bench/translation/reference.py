@@ -1,4 +1,5 @@
-"""Check ARM code and record native macOS reference timings on an Apple Silicon runner."""
+"""Check results and measure native Apple Silicon or x86-64 Linux workloads."""
+import argparse
 import hashlib
 import json
 import os
@@ -21,8 +22,8 @@ ANSWERS = dict(integer=15853525328616800380, branch=15997726148508, fp64=3600000
                neon=2747752232, load16k=2123, load8m=862298)
 
 
-def measurements(text):
-    if "KERNELS 192 f97c9ac9" not in text:
+def measurements(text, intel=False):
+    if not intel and "KERNELS 192 f97c9ac9" not in text:
         raise ValueError("ARM instruction bytes changed")
     samples = {name: [] for name in ANSWERS}
     for line in text.splitlines():
@@ -40,10 +41,14 @@ def run(work, *args):
     return subprocess.check_output(args, cwd=work, text=True, timeout=90).strip()
 
 
-def cpu(work):
-    run(work, "cc", "-O2", str(HERE / "probe.c"), str(HERE / "kernels.S"), "-o", "probe")
-    result = measurements(run(work, "./probe"))
-    print("CPU_NS", json.dumps(result), flush=True)
+def cpu(work, intel):
+    kernels = "intel.S" if intel else "kernels.S"
+    run(work, "cc", "-O2", str(HERE / "probe.c"), str(HERE / kernels), "-o", "probe")
+    for _ in range(3):
+        output = run(work, "./probe")
+        result = measurements(output, intel)
+        print(output.splitlines()[0])
+        print("CPU_NS", json.dumps(result), flush=True)
 
 
 def jobs(work, workers):
@@ -74,20 +79,30 @@ def jobs(work, workers):
                 raise ValueError(version)
         times = run(src, "./lua", "-e", LOOP)
         results["lua_cpu_ms"] = [1000 * float(line.split()[1]) for line in times.splitlines()]
-        start = time.perf_counter_ns()
-        answer = run(src, "sqlite3", "-batch", "-list", ":memory:", SQL)
-        results["sql_ms"] = (time.perf_counter_ns() - start) / 1e6
-        if answer != "44242035\nok" or len(results["lua_cpu_ms"]) != 6:
-            raise ValueError("invalid workload result")
+        if len(results["lua_cpu_ms"]) != 6:
+            raise ValueError("incomplete Lua timing")
+        for field in ("sql_ms", "sql_repeat_ms"):
+            start = time.perf_counter_ns()
+            answer = run(src, "sqlite3", "-batch", "-list", ":memory:", SQL)
+            results[field] = (time.perf_counter_ns() - start) / 1e6
+            if answer != "44242035\nok":
+                raise ValueError("invalid SQLite result")
         print("JOBS", json.dumps(results), flush=True)
 
 
 if __name__ == "__main__":
-    if platform.machine() != "arm64" or platform.system() != "Darwin":
-        raise SystemExit("Run on native Apple Silicon")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--intel", action="store_true", help="run the x86-64 AVX2/FMA control")
+    args = parser.parse_args()
+    expected = ("Linux", "x86_64") if args.intel else ("Darwin", "arm64")
+    if (platform.system(), platform.machine()) != expected:
+        parser.error(f"expected {expected}")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        print("APPLE", platform.mac_ver()[0], run(work, "sysctl", "-n", "machdep.cpu.brand_string"),
-              platform.machine(), os.cpu_count(), flush=True)
-        cpu(work)
+        if args.intel:
+            print("LINUX", platform.release(), platform.machine(), os.cpu_count(), flush=True)
+        else:
+            print("APPLE", platform.mac_ver()[0], run(work, "sysctl", "-n", "machdep.cpu.brand_string"),
+                  platform.machine(), os.cpu_count(), flush=True)
+        cpu(work, args.intel)
         jobs(work, 3)
