@@ -53,6 +53,9 @@ subsequent runs so one path doesn't always get a cold machine.
 bench=src/bench/desktop/run.py
 python3 "$bench" "$RELEASE" novnc selkies voxl
 python3 "$bench" "$RELEASE" selkies voxl --sdl
+for codec in h264 av1 vp9; do
+  python3 "$bench" "$RELEASE" webrtc --sdl --codec "$codec" --kbps 5000
+done
 python3 "$bench" "$RELEASE" voxl --agents
 python3 "$bench" "$RELEASE" video
 ```
@@ -72,11 +75,20 @@ to a shared mailbox. The [guest](display.asm) or [native window](producer.c) mus
 acknowledge each frame. The browser [samples](watch.cjs) the displayed video or
 canvas once per animation callback. Each run includes a still screen, a moving
 window and a scrolling document (300 frames at 60 Hz for each motion), then 20
-key presses. The two video paths start at 8 Mbit/s and request 60 FPS. noVNC uses
+key presses. Selkies over WebSocket and Voxl start at 8 Mbit/s and request 60 FPS. noVNC uses
 the QEMU Unix socket directly and has no equivalent bitrate knob.
 
+The WebRTC fixture uses direct ICE, fixed 1280×800 capture at 60 FPS and a
+single requested codec. It checks the received codec and fails if the RTP
+source changes during a sample. `receivedBytes` counts the browser's inbound
+video payload and RTP headers, excluding signaling, transport overhead and
+other traffic. It includes a 1.35 s drain after each motion segment for the
+settled picture. Compare WebRTC byte counts only against the same fixture.
+The [viewer results](../../../docs/measurements/viewer-2026-12-30.md) include
+the separate checks on the live guest.
+
 - FPS counts distinct valid IDs divided by the measured feed duration. Allow
-  650 ms to drain before checking the final ID and comparing its RGB pixels.
+  650 ms to drain for TCP before checking the final ID and comparing its RGB pixels.
   PSNR covers that settled picture only. The first 60 records were normalized
   from nominal five-second rates to elapsed time using their recorded durations.
 - `lag` contains the middle and upper 95% order statistics, zero-based indices

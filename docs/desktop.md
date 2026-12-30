@@ -4,7 +4,8 @@
 [upstream experiment](https://github.com/steelbrain/experiment-macOS-arm64-on-linux-x86)
 reached Finder and ran a Metal app on macOS 27.2.1 with a Radeon 780M. It reported dropped
 frames. We have verified the Linux tools, CPU translation and browser and agent transports.
-We have **not** verified our macOS 27.3.1 restore, guest graphics or desktop speed.
+Our [macOS 27.3.1 restore](measurements/viewer-2026-12-30.md) reached Setup Assistant
+under Rootstock. Guest Metal and everyday desktop speed still need application tests.
 See the [December 29 migration results](measurements/migration-2026-12-29.md)
 for the source build, Intel GPU tests and measured limitations.
 
@@ -155,7 +156,7 @@ boot into video mode. The ordinary `web` command remains available for recovery.
   The toolbar adds Command for the next key, Spotlight, full screen and view only. A hidden
   tab disconnects to avoid unnecessary frame reads. The guest and MCP session continue.
   The browser has no audio, shared clipboard, file picker or VM power controls. Hardware
-  video encoding and the browser frame rate on macOS are unverified. With the Reims GPU,
+  H.264 encoding was active on the portal. The guest frame rate remains unverified. With the Reims GPU,
   a [refresh can request a full image readback](https://github.com/steelbrain/qemu-reims-vgpu/blob/e6526f92eeb8cac9c63cb0b63fe97f28c14f71cd/hw/display/reims-graphics-pci.c#L2624-L2661).
   [Tahoe measured only 2–3 FPS over QEMU VNC](performance.md#tried-no-gain).
   Keep the video path available until both have been measured on the new guest.

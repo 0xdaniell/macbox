@@ -42,5 +42,5 @@ jobs:
           export CHROME="$(command -v google-chrome)"
           wheel=("$RUNNER_TEMP"/desktop/reims-vgpu-*/websockets.whl)
           PYTHONPATH="${wheel[0]}" python3 -m unittest discover -s tests
-          node --test tests/test_demo.cjs
+          node --test tests/test_demo.cjs tests/test_viewer.cjs
           python3 tests/desktop-smoke.py "$RUNNER_TEMP"/desktop/reims-vgpu-*

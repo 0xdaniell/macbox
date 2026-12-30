@@ -123,7 +123,7 @@ def trial(args, mode, stack):
         if args.agents:
             spawn(["openbox", "--sm-disable"])
             time.sleep(0.3)
-    elif mode == "selkies":
+    elif mode in ("selkies", "webrtc"):
         config = here / "sway.conf"
         config.write_text((REPO / "src/docker/sway.conf").read_text().replace("1920x1080", "1280x800"))
         sway = spawn(
@@ -207,6 +207,17 @@ def trial(args, mode, stack):
     else:
         password = secrets.token_urlsafe(24)
         command, settings = video.stream(wayland, "1280x800", port, password)
+        if mode == "webrtc":
+            config = runtime / "rtc.json"
+            config.write_text('{"iceServers":[]}')
+            command = [flag for flag in command if not flag.startswith(("--framerate=", "--video-bitrate="))]
+            command.extend([
+                "--mode=webrtc", "--webrtc-ice-lite=true", f"--rtc-config-json={config}",
+                "--enable-dual-mode=false", "--ui-show-sidebar=false", "--framerate=60-60",
+                f"--encoder={args.codec}enc", f"--video-bitrate={args.kbps}-{args.kbps}",
+                "--video-streaming-mode=true|locked", "--video-paintover-crf=5-5",
+                "--use-browser-cursors=true|locked", "--force-aligned-resolution=false|locked",
+            ])
         server = spawn(command, **settings)
 
     def online():
@@ -233,7 +244,12 @@ def trial(args, mode, stack):
     if header()[:3] != (604, 604, 20):
         raise ValueError("Source did not acknowledge all frames and keys")
     for result in browser.stdout.splitlines():
-        print(json.dumps(dict(source="sdl" if args.sdl else "qemu", **json.loads(result))), flush=True)
+        record = dict(source="sdl" if args.sdl else "qemu", **json.loads(result))
+        if mode == "webrtc":
+            if record.get("codec", args.codec).lower() != args.codec:
+                raise ValueError(f"Requested {args.codec}, received {record['codec']}")
+            record["target_kbps"] = args.kbps
+        print(json.dumps(record), flush=True)
 
 
 def verify_video(here, port, spawn, wait, qemu, env):
@@ -303,10 +319,14 @@ def verify_video(here, port, spawn, wait, qemu, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path, help="installed MacBox release directory")
-    parser.add_argument("modes", nargs="+", choices=["novnc", "selkies", "voxl", "video"])
+    parser.add_argument("modes", nargs="+", choices=["novnc", "selkies", "webrtc", "voxl", "video"])
+    parser.add_argument("--codec", choices=["h264", "av1", "vp9", "h265"], default="h264", help="WebRTC only")
+    parser.add_argument("--kbps", type=int, default=5000, help="WebRTC target video rate")
     parser.add_argument("--sdl", action="store_true", help="bypass QEMU's VGA refresh loop")
     parser.add_argument("--agents", action="store_true", help="test Cua and Reims on the X11 fixture")
     args = parser.parse_args()
+    if not 500 <= args.kbps <= 100000:
+        parser.error("WebRTC target must be between 500 and 100000 kbit/s")
     args.release = args.release.resolve()
     if args.sdl and set(args.modes) & {"novnc", "video"}:
         parser.error("noVNC and the video lifecycle test need QEMU")

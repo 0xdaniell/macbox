@@ -15,6 +15,31 @@ function networkBytes() {
     return [...info.matchAll(/bytes_sent:(\d+)/g)].reduce((n, m) => n + Number(m[1]), 0);
 }
 
+function trackVideo() {
+    const peers = new Set();
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(...args) {
+            super(...args);
+            peers.add(this);
+        }
+    };
+    window.videoTotals = async () => {
+        for (const peer of peers) {
+            if (peer.connectionState !== "connected") continue;
+            const stats = await peer.getStats();
+            for (const stream of stats.values()) {
+                if (stream.type !== "inbound-rtp" || stream.kind !== "video" || !stream.bytesReceived) continue;
+                return {
+                    codec: stats.get(stream.codecId).mimeType.split("/")[1],
+                    bytes: stream.bytesReceived + stream.headerBytesReceived,
+                    ssrc: stream.ssrc,
+                };
+            }
+        }
+        throw Error("No inbound video");
+    };
+}
+
 function stats() {
     const engines = {};
     let cpu = 0,
@@ -76,8 +101,13 @@ async function measure() {
         for (const secret of mode === "video" ? [viewPassword, password] : [password]) {
             const httpCredentials = secret ? { username: "macbox", password: secret } : undefined;
             const p = await browser.newPage({ httpCredentials, viewport: { width: 1280, height: 880 } });
+            if (mode === "webrtc") await p.addInitScript(trackVideo);
             await p.goto(url);
-            await p.waitForFunction(() => document.querySelector('canvas[width="1280"][height="800"]'));
+            if (mode === "webrtc") {
+                await p.waitForFunction(() =>
+                    [...document.querySelectorAll("video")].some(v => v.videoWidth === 1280 && v.videoHeight === 800),
+                );
+            } else await p.waitForFunction(() => document.querySelector('canvas[width="1280"][height="800"]'));
             await p.waitForTimeout(1800);
             await p.mouse.click(740, 550);
             await p.evaluate(() => {
@@ -157,23 +187,31 @@ async function measure() {
 }
 
 async function benchmark(p) {
+    const rtc = mode === "webrtc";
+    const network = () => rtc ? p.evaluate(() => videoTotals()) : {bytes: networkBytes()};
+    async function received(start) {
+        const end = await network();
+        if (end.ssrc !== start.ssrc || end.bytes < start.bytes) throw Error("Transport changed during measurement");
+        return {codec: end.codec, receivedBytes: end.bytes - start.bytes};
+    }
+    const start = rtc ? await network() : null;
     const idle = stats();
     await p.waitForTimeout(1800);
-    console.log(JSON.stringify({ mode, load: "idle", ...resources(idle) }));
+    console.log(JSON.stringify({ mode, load: "idle", ...resources(idle), ...(rtc && await received(start)) }));
     let first = 4;
     const count = 300;
     for (const load of ["window", "scroll"]) {
         await p.evaluate(() => observe());
-        const net0 = networkBytes(),
+        const net0 = await network(),
             before = stats();
         await feed("./feed", ["mem", String(count), String(+(load === "scroll"))]);
         const used = resources(before);
-        await p.waitForTimeout(650);
+        await p.waitForTimeout(rtc ? 1350 : 650);
         const [data, png] = await p.evaluate(() => {
             cancelAnimationFrame(raf);
             return [samples, finalFrame()];
         });
-        const sent = networkBytes() - net0;
+        const traffic = await received(net0);
         const unique = new Map();
         for (const [id, lag] of data)
             if (id > first && id <= first + count && lag < 1500 && !unique.has(id)) unique.set(id, lag);
@@ -207,7 +245,7 @@ async function benchmark(p) {
                 rejected,
                 fps: +(unique.size / used.seconds).toFixed(2),
                 lag: quantiles([...unique.values()]),
-                Mbps: +((sent * 8) / used.seconds / 1e6).toFixed(2),
+                ...(rtc ? traffic : {Mbps: +((traffic.receivedBytes * 8) / used.seconds / 1e6).toFixed(2)}),
                 stillPSNR,
             }),
         );
