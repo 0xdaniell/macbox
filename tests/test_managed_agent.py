@@ -28,6 +28,36 @@ class ManagedAgent(unittest.TestCase):
             args.setdefault("vm", main.VM)
         return agent.dispatch(dict(name=name, arguments=args), lock or self.a, self.wake)
 
+    def forwarded(self, name, **args):
+        params = dict(name=name, arguments=dict(vm=main.VM, **args)) if name != "list_vms" else dict(name=name)
+        request = dict(jsonrpc="2.0", id=7, method="tools/call", params=params)
+        server = Mock()
+        server.stdout.readline.return_value = b'{"id":7,"result":{}}\n'
+        with patch.object(sys, "stdout"):
+            agent.forward(server, (json.dumps(request) + "\n").encode(), request)
+        line, = server.stdin.write.call_args.args
+        self.assertTrue(line.endswith(b"\n"))
+        return json.loads(line)["params"].get("arguments", {})
+
+    def test_native_stills_and_crop_coordinates(self):
+        area = dict(x=300, y=100, width=400, height=370)
+        for name, args in [("screenshot", dict(area=area)), ("click", dict(view=3, x=17, y=85)),
+                           ("type_text", dict(text="café\n")), ("do", dict(steps=[]))]:
+            self.assertEqual(self.forwarded(name, **args), dict(vm=main.VM, max_width=1600, **args))
+        tools = [dict(name=name, inputSchema=dict(properties=dict(max_width=dict(minimum=1))))
+                 for name in ("screenshot", "press_keys", "record")]
+        shot, keys, record, _ = agent.catalog(tools)
+        for tool in (shot, keys):
+            self.assertIn("1600", tool["inputSchema"]["properties"]["max_width"]["description"])
+        self.assertEqual(record["inputSchema"]["properties"]["max_width"], dict(minimum=1))
+
+    def test_preserve_explicit_limits_recordings_and_pictureless_requests(self):
+        self.assertEqual(self.forwarded("list_vms"), {})
+        for name, args in [("screenshot", dict(max_width=960)), ("screenshot", dict(max_height=600)),
+                           ("wait", dict(picture=False)), ("do", dict(record="/video.png")),
+                           ("record", dict(seconds=3)), ("vm_status", {})]:
+            self.assertEqual(self.forwarded(name, **args), dict(vm=main.VM, **args))
+
     def test_viewers_do_not_take_or_interrupt_input(self):
         self.assertIsNone(self.call("screenshot"))
         self.assertIsNone(self.call("press_keys", self.b))

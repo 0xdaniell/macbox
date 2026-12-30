@@ -222,6 +222,12 @@ the kernel, authorization, space, memory and Reims again and never restores a di
 It preserves suspended guests. A running guest is left in place. The browser
 encoder only runs for a video viewer. The compositor stays available for reconnects.
 
+Managed MCP requests still images up to 1600 pixels wide, including the result
+of an input action. Explicit size limits and recording settings take precedence.
+For small text, request a screenshot of an `area` in display pixels. This keeps
+the original detail when the region fits and avoids sending the entire desktop.
+The `save` option writes a native PNG independently of the inline preview.
+
 The first input or file operation holds an advisory lock until `release_control`,
 client exit or 45 seconds after the last such operation. Screenshots remain available.
 Explicit release also drops the agent's Reims process and its picture history.
