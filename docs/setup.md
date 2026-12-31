@@ -4,10 +4,13 @@ For macOS 27, start with [the experimental desktop guide](desktop.md). The rest 
 
 From a Linux host to macOS with Xcode, an iOS Simulator pool, T3 Code's Device panel and the
 agent tools. Plan on two to three hours, mostly downloads and builds. Run `./macbox next` at any
-point: it shows which steps are done and prints the next one.
+point: it shows which steps are done and prints the next one. If you only want the desktop, stop
+after step 10. Xcode, the simulators and the agent tools come after it.
 
 ## 1. The host
 
+- **Processor and memory:** an x86-64 CPU with virtualization turned on and AVX2, which macOS 26
+  needs, and 16 GB of RAM or more.
 - **KVM:** `/dev/kvm` must exist and be yours to open: `sudo usermod -aG kvm $USER` on most
   distributions, then log in again.
 - **The GPU:** you need its render node (`/dev/dri/renderD128` on most machines with one GPU) and

@@ -8,12 +8,12 @@
 <meta name="robots" content="{{robots}}">
 {{canonical}}
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111215" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 {{markdown}}
-<meta property="og:site_name" content="macbox">
+<meta property="og:site_name" content="MacBox">
 <meta property="og:type" content="{{og_type}}">
 <meta property="og:title" content="{{title}}">
 <meta property="og:description" content="{{description}}">
@@ -21,7 +21,7 @@
 <meta property="og:image" content="{{site}}/images/social-preview.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="macbox: give your agents a Mac. The real iOS Simulator and Xcode on Linux, GPU-accelerated">
+<meta property="og:image:alt" content="MacBox: a full macOS desktop on your Linux PC">
 <meta name="twitter:card" content="summary_large_image">
 {{verification}}
 {{json_ld}}
@@ -29,44 +29,47 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top">
-  <div class="wrap bar">
-    <a class="brand" href="/" aria-label="macbox home"><img src="/images/logo.svg" width="24" height="24" alt="">macbox</a>
-    <nav class="nav" aria-label="Main">{{nav}}</nav>
-    <a class="gh" href="{{repo}}">GitHub <span aria-hidden="true">↗</span></a>
-  </div>
+<header class="top wrap">
+  <a class="brand" href="/"><img src="/images/logo.svg" width="28" height="28" alt="">MacBox</a>
+  <a class="wide" href="/#speed">Speed</a>
+  <a class="wide" href="/#your-pc">Requirements</a>
+  <a href="/#setup">Setup</a>
+  <a href="{{repo}}">GitHub</a>
 </header>
 <main id="main">
 {{body}}
 </main>
-<footer class="foot">
-  <div class="wrap cols">
-    <div>
-      <p class="brandline"><strong>macbox</strong> gives your agents a Mac: macOS, Xcode and iOS Simulators on Linux, on your own GPU.</p>
-      <p class="fine">macbox's own code is under the <a href="{{repo}}/blob/main/LICENSE">PolyForm Noncommercial License 1.0.0</a>. It ships no Apple software; macOS, Xcode and the simulator runtimes download from Apple under Apple's terms, and Apple's macOS license allows it only on Apple-branded hardware. macbox is not affiliated with Apple Inc. macOS, iOS, Xcode and Metal are trademarks of Apple Inc.</p>
-    </div>
-    <nav aria-label="Footer">
-      <p class="label">Project</p>
-      <a href="{{repo}}">Repository</a>
-      <a href="{{repo}}/blob/main/docs/setup.md">Setup guide</a>
-      <a href="{{repo}}/blob/main/docs/troubleshooting.md">Troubleshooting</a>
-      <a href="{{repo}}/issues">Issues</a>
-      <a href="{{repo}}/blob/main/docs/credits.md">Credits</a>
-      <a href="/llms.txt">llms.txt</a>
-    </nav>
+<footer class="foot wrap">
+  <div>
+    <p class="small">MacBox is free for noncommercial use under the <a href="{{repo}}/blob/main/LICENSE">PolyForm Noncommercial License</a>. It stands on Reims vGPU and metal2vulkan by Anees Iqbal and <a href="{{repo}}/blob/main/docs/credits.md">many other projects</a>.</p>
+    <p class="small">MacBox includes no Apple software and gives you no rights to it. It is not affiliated with Apple Inc. macOS, iOS, Safari, Xcode and iPhone are trademarks of Apple Inc.</p>
   </div>
+  <nav aria-label="Footer">
+    <a href="{{repo}}/blob/main/docs/setup.md">Setup guide</a>
+    <a href="{{repo}}/blob/main/docs/troubleshooting.md">Troubleshooting</a>
+    <a href="{{repo}}/issues">Issues</a>
+  </nav>
 </footer>
 <script>
-document.querySelectorAll("pre:not(.diagram) > code").forEach(function (c) {
+document.querySelectorAll("pre > code").forEach(function (code) {
   if (!navigator.clipboard) return;
-  var b = document.createElement("button");
-  b.type = "button"; b.className = "copy"; b.textContent = "Copy";
-  b.addEventListener("click", function () {
-    var t = c.innerText.split("\n").map(function (l) { return l.replace(/\s+#\s.*$/, ""); }).join("\n").trim();
-    navigator.clipboard.writeText(t).then(function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); });
+  var button = document.createElement("button");
+  button.type = "button"; button.className = "copy"; button.textContent = "Copy";
+  button.addEventListener("click", function () {
+    var text = code.innerText.split("\n").map(function (line) { return line.replace(/\s+#\s.*$/, ""); }).join("\n").trim();
+    navigator.clipboard.writeText(text).then(function () { button.textContent = "Copied"; setTimeout(function () { button.textContent = "Copy"; }, 1500); });
   });
-  c.parentNode.appendChild(b);
+  code.parentNode.after(button);
 });
+var race = document.querySelector(".race"), toggle = document.getElementById("race");
+if (race) {
+  var stopped = matchMedia("(prefers-reduced-motion: reduce)").matches, seen = false;
+  var show = function () { race.classList.toggle("paused", stopped || !seen); toggle.textContent = stopped ? "Play" : "Pause"; };
+  toggle.hidden = false;
+  toggle.addEventListener("click", function () { stopped = !stopped; show(); });
+  new IntersectionObserver(function (entries) { seen = entries[0].isIntersecting; show(); }).observe(race);
+  show();
+}
 </script>
 </body>
 </html>

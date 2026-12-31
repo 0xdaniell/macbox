@@ -5,9 +5,8 @@
   python3 docs/site/build.py --serve    build, then serve it at http://127.0.0.1:8000/macbox/ (PORT=... for another port)
 
 Pages are HTML fragments in docs/site/pages/, each with a header of `key: value` lines ended by `---`
-(title, description, and for guides: kind: guide, short, updated). A page's URL is its path:
-pages/guides/xcode-on-linux.html -> /guides/xcode-on-linux/. Links inside pages are written from
-the site's root (href="/guides/"); the build prefixes BASE_PATH. Pictures and llms.txt come
+(title, description). A page's URL is its path. Links inside pages are written from the site's
+root (href="/#setup"); the build prefixes BASE_PATH, and {{base}} stands for it in the CSS. Pictures and llms.txt come
 from the repo itself (docs/images), so they have one source.
 """
 import datetime, html, json, os, re, shutil, sys
@@ -17,7 +16,7 @@ SITE_URL = os.environ.get("MACBOX_SITE_URL", "https://0xdaniell.github.io/macbox
 BASE_PATH = "/" + SITE_URL.split("://", 1)[1].partition("/")[2] if "/" in SITE_URL.split("://", 1)[1] else ""
 BASE_PATH = BASE_PATH.rstrip("/")
 REPO_URL = "https://github.com/0xdaniell/macbox"
-NAME = "macbox"
+NAME = "MacBox"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent  # the repo
@@ -25,9 +24,9 @@ OUT = HERE / "_site"
 FROM_REPO = {  # repo file -> path in the site
     "docs/images/social-preview.jpg": "images/social-preview.jpg",
     "docs/images/logo.svg": "images/logo.svg",
+    "docs/images/hero.jpg": "images/desk-1600.jpg",
     "docs/site/llms.txt": "llms.txt",
 }
-NAV = [(REPO_URL + "/blob/main/docs/setup.md", "Docs")]
 
 
 def read_page(path):
@@ -55,80 +54,36 @@ def absolute(url):
     return SITE_URL + url
 
 
-def json_ld(page, guides):
-    graph = []
-    crumbs = [("/", "macbox")]
-    if page["url"] == "/":
-        graph.append({
-            "@type": "WebSite", "@id": absolute("/#website"), "url": absolute("/"), "name": NAME,
-            "description": page["description"], "inLanguage": "en"})
-        graph.append({
-            "@type": "SoftwareSourceCode", "@id": absolute("/#software"), "name": NAME,
-            "description": page["description"], "url": absolute("/"), "codeRepository": REPO_URL,
-            "programmingLanguage": ["Bash", "Python", "Swift"], "runtimePlatform": "Linux (x86-64, KVM)",
-            "targetProduct": {"@type": "SoftwareApplication", "name": NAME, "operatingSystem": "Linux",
-                              "applicationCategory": "DeveloperApplication"},
-            "license": "https://polyformproject.org/licenses/noncommercial/1.0.0/",
-            "image": absolute("/images/social-preview.jpg")})
-        return graph
-    if page.get("kind") == "guide":
-        crumbs.append(("/guides/", "Guides"))
-        graph.append({
-            "@type": "TechArticle", "headline": page["title"], "description": page["description"],
-            "url": absolute(page["url"]), "mainEntityOfPage": absolute(page["url"]),
-            "datePublished": page["published"] + "T00:00:00Z", "dateModified": page["updated"] + "T00:00:00Z",
-            "inLanguage": "en", "image": absolute("/images/social-preview.jpg"),
-            "author": {"@type": "Organization", "name": "macbox", "url": REPO_URL},
-            "about": {"@type": "SoftwareSourceCode", "@id": absolute("/#software"), "name": NAME,
-                      "codeRepository": REPO_URL, "url": absolute("/")},
-            "isPartOf": {"@type": "WebSite", "@id": absolute("/#website"), "name": NAME, "url": absolute("/")}})
-    crumbs.append((page["url"], page.get("short", page["title"])))
-    graph.append({"@type": "BreadcrumbList", "itemListElement": [
-        {"@type": "ListItem", "position": i + 1, "name": n, "item": absolute(u)} for i, (u, n) in enumerate(crumbs)]})
-    return graph
+def json_ld(page):
+    return [
+        {"@type": "WebSite", "@id": absolute("/#website"), "url": absolute("/"), "name": NAME,
+         "description": page["description"], "inLanguage": "en"},
+        {"@type": "SoftwareSourceCode", "@id": absolute("/#software"), "name": NAME,
+         "description": page["description"], "url": absolute("/"), "codeRepository": REPO_URL,
+         "programmingLanguage": ["Bash", "Python", "Swift"], "runtimePlatform": "Linux (x86-64, KVM)",
+         "targetProduct": {"@type": "SoftwareApplication", "name": NAME, "operatingSystem": "Linux",
+                           "applicationCategory": "DeveloperApplication"},
+         "license": "https://polyformproject.org/licenses/noncommercial/1.0.0/",
+         "image": absolute("/images/social-preview.jpg")}]
 
 
-def guide_list(guides, exclude=None):
-    items = []
-    for g in guides:
-        if g["url"] == exclude:
-            continue
-        items.append(f'<li><a href="{g["url"]}"><strong>{html.escape(g["title"])}</strong>'
-                     f'<span>{html.escape(g["description"])}</span></a></li>')
-    return '<ul class="cards">' + "".join(items) + "</ul>"
-
-
-def render(page, guides, layout, css):
-    body = page["body"].replace("{{guides}}", guide_list(guides))
-    body = re.sub(r"&(?![a-zA-Z]+;|#\d+;|#[xX][0-9a-fA-F]+;)", "&amp;", body)  # `&&` in commands, written plainly in the pages
+def render(page, layout, css):
+    body = re.sub(r"&(?![a-zA-Z]+;|#\d+;|#[xX][0-9a-fA-F]+;)", "&amp;", page["body"])  # `&&` in commands, written plainly in the pages
     body = re.sub(r"<thead>.*?</thead>", lambda m: m.group(0).replace("<th>", '<th scope="col">').replace('<th class="', '<th scope="col" class="'), body, flags=re.S)
     body = re.sub(r"<tbody>.*?</tbody>", lambda m: m.group(0).replace("<th>", '<th scope="row">'), body, flags=re.S)
-    is_guide = page.get("kind") == "guide"
-    if is_guide:
-        crumbs = (f'<nav class="crumbs" aria-label="Breadcrumb"><a href="/">macbox</a> <span>/</span> '
-                  f'<a href="/guides/">Guides</a></nav>')
-        updated = page["updated"]
-        stamp = (f'<p class="meta">Updated <time datetime="{updated}">'
-                 f'{datetime.date.fromisoformat(updated).strftime("%-d %B %Y")}</time> · '
-                 f'Source of truth: the <a href="{REPO_URL}">repository</a> and its docs</p>')
-        body = body.replace("<h1>", crumbs + "<h1>", 1).replace("{{meta}}", stamp, 1)
-        body += ('<aside class="related"><h2>More guides</h2>' + guide_list(guides, page["url"]) + "</aside>")
-    current = ' aria-current="page"'
-    nav = "".join(f'<a href="{u}"{current if u == page["url"] else ""}>{n}</a>' for u, n in NAV)
-    title = page["title"] if page["url"] == "/" else f'{page["title"]} · macbox'
-    ld = json.dumps({"@context": "https://schema.org", "@graph": json_ld(page, guides)}, ensure_ascii=False) \
+    title = page["title"] if page["url"] == "/" else f'{page["title"]} · MacBox'
+    ld = json.dumps({"@context": "https://schema.org", "@graph": json_ld(page)}, ensure_ascii=False) \
         if page["url"] != "/404.html" else None
     out = (layout
-           .replace("{{css}}", css)
+           .replace("{{css}}", css.replace("{{base}}", BASE_PATH))
            .replace("{{title}}", html.escape(title))
            .replace("{{description}}", html.escape(page["description"], quote=True))
-           .replace("{{og_type}}", "article" if is_guide else "website")
+           .replace("{{og_type}}", "website")
            .replace("{{robots}}", "noindex" if page["url"] == "/404.html" else "index, follow, max-image-preview:large")
            .replace("{{verification}}", verification_meta())
            .replace("{{markdown}}", f'<link rel="alternate" type="text/markdown" href="{page["url"]}index.md">'
                     if page["url"].endswith("/") else "")
            .replace("{{json_ld}}", f'<script type="application/ld+json">{ld}</script>' if ld else "")
-           .replace("{{nav}}", nav)
            .replace("{{repo}}", REPO_URL)
            .replace("{{year}}", str(datetime.date.today().year))
            .replace("{{body}}", body))
@@ -162,7 +117,7 @@ class Markdown(__import__("html.parser").parser.HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if tag in ("script", "style", "svg") or (tag == "nav" and a.get("class") == "crumbs"):
+        if tag in ("script", "style", "svg"):
             self.skip += 1
         if self.skip:
             return
@@ -254,8 +209,7 @@ def markdown_copy(page, rendered_body):
 
 def sitemap(pages):
     rows = []
-    rank = lambda p: (p["url"] != "/", p["url"] != "/guides/", int(p.get("order", 99)), p["url"])
-    for p in sorted(pages, key=rank):
+    for p in pages:
         if p["url"] == "/404.html":
             continue
         rows.append(f"  <url><loc>{absolute(p['url'])}</loc><lastmod>{p['updated']}</lastmod></url>")
@@ -266,9 +220,7 @@ def sitemap(pages):
 def build():
     pages = [read_page(p) for p in sorted((HERE / "pages").rglob("*.html"))]
     for p in pages:
-        p.setdefault("updated", "2026-10-29")
-        p.setdefault("published", p["updated"])
-    guides = sorted((p for p in pages if p.get("kind") == "guide"), key=lambda p: int(p.get("order", 99)))
+        p.setdefault("updated", datetime.date.today().isoformat())
     layout = (HERE / "layout.html").read_text()
     css = (HERE / "style.css").read_text()
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
@@ -279,7 +231,7 @@ def build():
     for p in pages:
         dest = OUT / (p["url"].lstrip("/") + ("index.html" if p["url"].endswith("/") else ""))
         dest.parent.mkdir(parents=True, exist_ok=True)
-        page_html = render(p, guides, layout, css)
+        page_html = render(p, layout, css)
         dest.write_text(page_html)
         if p["url"].endswith("/"):
             main = page_html.split('<main id="main">', 1)[1].split("</main>", 1)[0]
