@@ -61,6 +61,37 @@ document.querySelectorAll("pre > code").forEach(function (code) {
   });
   code.parentNode.after(button);
 });
+var win = document.querySelector(".window");
+if (win) {
+  var mac = win.querySelector(".mac"), apps = mac.querySelectorAll(".app"), phone = mac.querySelector(".phone"), full = win.querySelector(".full");
+  document.addEventListener("pointerdown", function (e) { mac.classList.toggle("live", mac.contains(e.target)); });
+  apps.forEach(function (app) {
+    var grip = app.querySelector(".grip"), x = 0, y = 0, from;
+    app.addEventListener("pointerdown", function () { apps.forEach(function (a) { a.classList.toggle("front", a === app); }); });
+    grip.addEventListener("pointerdown", function (e) {
+      var m = mac.getBoundingClientRect(), g = grip.getBoundingClientRect(), keep = g.height * 2;
+      from = { x: e.clientX - x, y: e.clientY - y, l: x + m.left - g.right + keep, r: x + m.right - g.left - keep, t: y + m.top - g.top + g.height / 2, b: y + m.bottom - g.bottom - keep };
+      grip.setPointerCapture(e.pointerId); app.classList.add("moving");
+    });
+    grip.addEventListener("pointermove", function (e) {
+      if (!from) return;
+      x = Math.min(from.r, Math.max(from.l, e.clientX - from.x)); y = Math.min(from.b, Math.max(from.t, e.clientY - from.y));
+      app.style.setProperty("--x", x); app.style.setProperty("--y", y);
+    });
+    grip.addEventListener("lostpointercapture", function () { from = null; app.classList.remove("moving"); });
+    new ResizeObserver(function () { x = y = 0; app.style.removeProperty("--x"); app.style.removeProperty("--y"); }).observe(mac);
+  });
+  phone.querySelectorAll("button").forEach(function (button, i, tabs) {
+    button.addEventListener("click", function () {
+      phone.classList.toggle("on", i === 1);
+      tabs.forEach(function (tab) { tab.setAttribute("aria-pressed", tab === button); });
+    });
+  });
+  if (document.fullscreenEnabled) {
+    full.hidden = false;
+    full.addEventListener("click", function () { win.requestFullscreen(); });
+  }
+}
 var race = document.querySelector(".race"), toggle = document.getElementById("race");
 if (race) {
   var stopped = matchMedia("(prefers-reduced-motion: reduce)").matches, seen = false;

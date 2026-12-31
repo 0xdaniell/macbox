@@ -1,52 +1,67 @@
 title: MacBox | A full macOS desktop on your Linux PC
 description: Run macOS in a virtual machine on Linux, drawn by the GPU you already have. Safari scrolls at 110 frames a second on Intel integrated graphics.
 ---
-<section class="hero wrap">
-  <div class="opening">
+<section class="desk">
+  <picture class="photo">
+    <source type="image/webp" srcset="/images/svalbard-1200.webp 1200w, /images/svalbard-2400.webp 2400w" sizes="max(100vw, 900px)">
+    <img src="/images/svalbard-1200.webp" width="1200" height="900" alt="">
+  </picture>
+  <div class="wrap opening">
     <h1>A full macOS desktop on your Linux PC</h1>
-    <div>
+    <div class="under">
       <p class="lead">macOS runs in a virtual machine and draws on the GPU you already have. Intel integrated graphics are enough.</p>
       <p class="actions"><a class="btn" href="#setup">Set it up</a> <a class="btn quiet" href="https://github.com/0xdaniell/macbox">View on GitHub</a></p>
     </div>
   </div>
-  <figure>
+  <div class="wrap">
     <div class="window">
-      <div class="titlebar" aria-hidden="true"><span>MacBox</span><i></i></div>
-      <picture>
-        <source type="image/webp" srcset="/images/desk-800.webp 800w, /images/desk-1600.webp 1600w" sizes="(max-width: 1232px) calc(100vw - 32px), 1200px">
-        <img src="/images/desk-1600.jpg" width="1600" height="1200" fetchpriority="high" alt="The macOS 26 desktop in MacBox. Safari shows the website of Nimbus, a weather app, next to an iPhone 17 Pro simulator running the app">
-      </picture>
-    </div>
-    <figcaption>The whole screen of macOS 26 in MacBox, captured on an Intel integrated GPU. The window frame is drawn. Nimbus is a demo app.</figcaption>
-  </figure>
-  <div class="uses">
-    <div>
-      <h2>In a window or a browser tab</h2>
-      <p>Keep the Mac beside your Linux apps, or open it from another computer through an SSH tunnel.</p>
-    </div>
-    <div>
-      <h2>With Xcode and iPhone simulators</h2>
-      <p>Install Xcode 26 and run iOS 26 simulators on the same desktop.</p>
-    </div>
-    <div>
-      <h2>By you or your coding agent</h2>
-      <p>Claude Code or Codex can build an app, tap through it and record the result. <a href="https://github.com/0xdaniell/macbox/blob/main/docs/agents.md">Agent guide</a></p>
+      <div class="titlebar"><span>MacBox</span><button type="button" class="full" aria-label="Full screen" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
+      <div class="mac" role="group" aria-label="A model of the macOS 26 desktop: Safari on the website of Nimbus, a weather app, and an iPhone 17 Pro simulator running the app">
+        <div class="app safari">
+          <img class="grip" src="/images/mac-safari.webp" width="1066" height="53" alt="" draggable="false">
+          <div class="page"><img src="/images/nimbus-site.webp" width="1678" height="1824" alt="" draggable="false"></div>
+        </div>
+        <div class="app sim front">
+          <img class="grip" src="/images/mac-simbar.webp" width="457" height="54" alt="" draggable="false">
+          <div class="phone">
+            <img src="/images/mac-phone.webp" width="446" height="908" alt="" draggable="false">
+            <img class="cities" src="/images/nimbus-cities.webp" width="603" height="1311" alt="" draggable="false">
+            <button type="button" class="today" aria-label="Today, in the weather app" aria-pressed="true"></button>
+            <button type="button" class="list" aria-label="Cities, in the weather app" aria-pressed="false"></button>
+          </div>
+        </div>
+        <div class="menubar"><img src="/images/mac-menu.webp" width="570" height="29" alt="" draggable="false"><img src="/images/mac-status.webp" width="290" height="29" alt="" draggable="false"></div>
+        <img class="dock" src="/images/mac-dock.webp" width="1516" height="72" alt="" draggable="false">
+      </div>
     </div>
   </div>
+</section>
+
+<section class="wrap try">
+  <p class="say">Go on, drag a window. On our PC the real Mac does that at 129 frames a second, and scrolls Safari at 110.</p>
+  <div>
+    <p>That PC has no graphics card, only the graphics built into an Intel Core Ultra 7 265, and its desktop is 3440 by 1440.</p>
+    <p class="small">The Mac above is a model in your browser, rebuilt from <a href="/images/desk-1600.jpg">a real capture</a> of macOS 26 in MacBox. Nimbus is a demo app. We measured the real one in November 2026. <a href="https://github.com/0xdaniell/macbox/blob/main/docs/performance.md">Every measurement</a></p>
+  </div>
+</section>
+
+<section class="wrap section split">
+  <h2>What you can do with it</h2>
+  <dl>
+    <dt>Keep a Mac beside your Linux apps</dt>
+    <dd>Open it in a window or a browser tab, or from another computer through an SSH tunnel.</dd>
+    <dt>Build for iPhone</dt>
+    <dd>Install Xcode 26 and run iOS 26 simulators on the same desktop.</dd>
+    <dt>Hand it to your coding agent</dt>
+    <dd>Claude Code or Codex can build an app, tap through it and record the result. <a href="https://github.com/0xdaniell/macbox/blob/main/docs/agents.md">Agent guide</a></dd>
+  </dl>
 </section>
 
 <section class="wrap section speed" id="speed">
   <div>
     <h2>From 17 frames a second to 120</h2>
-    <p>Our hardest test is an iPhone simulator at full resolution, scrolling a list under Liquid Glass. Reims vGPU, the graphics engine MacBox builds on, drew 17 frames a second as it shipped on October 26. With MacBox’s patches the same chip draws 120, the most that iPhone’s screen can show.</p>
-    <table>
-      <thead><tr><th>On the macOS desktop</th><th class="num">Frames a second</th></tr></thead>
-      <tbody>
-        <tr><th>Scrolling a page in Safari</th><td class="num">110</td></tr>
-        <tr><th>Dragging a window</th><td class="num">129–130</td></tr>
-      </tbody>
-    </table>
-    <p class="small">Measured in November 2026 on an Intel Core Ultra 7 265 with its built-in graphics, with the desktop at 3440×1440. <a href="https://github.com/0xdaniell/macbox/blob/main/docs/performance.md">Every measurement</a></p>
+    <p>Our hardest test is an iPhone simulator at full resolution, scrolling a list under Liquid Glass. Reims vGPU, the graphics engine MacBox builds on, drew 17 frames a second as it shipped on October 26.</p>
+    <p>With MacBox’s patches the same chip draws 120, the most that iPhone’s screen can show.</p>
   </div>
   <figure class="race">
     <div class="lanes">

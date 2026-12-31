@@ -13,9 +13,14 @@ python3 docs/site/build.py --serve   # the same, then http://127.0.0.1:8000/macb
 |---|---|
 | `pages/` | one HTML fragment per page (the home page and the 404). A header of `key: value` lines, then `---`. The file's path is the URL |
 | `layout.html`, `style.css` | the frame around every page; the CSS is inlined |
-| `static/` | copied as is: the favicon, the IndexNow key, search engines' verification files, the site's font (Instrument Sans, SIL Open Font License, cut to Latin), and the home page's pictures in `static/images/`: `desk-*` is a real, uncropped capture of the macOS VM's whole screen (1600x1200: Simulator.app running Nimbus, a demo weather app made for these pictures, next to its website in Safari), saved as `-quality 84 desk-1600.webp` and `-resize 800x -quality 82 desk-800.webp`; `cities.webp` is four cards cut from Nimbus's own city list, so it repeats without a seam. The favicon is `docs/images/logo.svg` |
+| `static/` | copied as is: the favicon, the IndexNow key, search engines' verification files, the font and the home page's pictures |
+| `static/fonts/` | Ubuntu Sans, cut to Latin and to weights 400 to 700. Its license asks for the changed name |
+| `static/images/mac-*` | the parts of the Mac window, cut from `docs/images/hero.jpg`, a real capture of the macOS VM's whole screen. `mac-wallpaper` is the capture's wallpaper with the area behind the windows filled in |
+| `static/images/nimbus-*` | Nimbus, the demo weather app: its website rendered in Chrome, and its two screens from the iPhone simulator |
+| `static/images/svalbard-*` | the photo behind the window: mountains near Svalbard, by NASA's Operation IceBridge, public domain ([source](https://images.nasa.gov/details/GSFC_20171208_Archive_e000122)) |
+| `static/images/cities.webp` | four cards cut from Nimbus's city list, so it repeats without a seam |
 
-The site is one page on purpose: what MacBox is, the picture, how fast it is, whether it runs on your PC, and how to set it up. Everything
+The site is one page on purpose: what MacBox is, a Mac window you can play with, how fast it is, whether it runs on your PC, and how to set it up. Everything
 else lives in the repo's docs. The logo, the desktop picture, the social preview and `llms.txt` are copied from the repo
 at build time (`docs/images`, `docs/site/llms.txt`), not kept twice.
 
