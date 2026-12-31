@@ -5,11 +5,11 @@ upstream, blue for macbox's builds, the build macbox makes now at full strength 
 import os
 
 ROWS = [  # label, sublabel, fps (3x, mean of the valid rounds), kind
-    ("Upstream", "Reims 2ce3209, 2026-10-26", 17.2, "before"),
-    ("macbox, Oct 28", "in place rendering", (38.5 + 39.5) / 2, "after"),
-    ("macbox, Nov 5", "cohwl: flat32", 50.6, "after"),
-    ("+ Coherent", "zero-copy surfaces, Nov 5", 70.0, "after"),
-    ("macbox now", "Coherent + grouped completion", 120.0, "now"),
+    ("Reims vGPU", "as it shipped, October 26", 17.2, "before"),
+    ("MacBox", "October 28", (38.5 + 39.5) / 2, "after"),
+    ("MacBox", "November 5", 50.6, "after"),
+    ("MacBox", "November 5, fewer copies", 70.0, "after"),
+    ("MacBox now", "", 120.0, "now"),
 ]
 MODES = {
     "light": dict(surface="#fcfcfb", text="#0b0b0b", text2="#52514e", grid="#e4e3df", before="#eb6834", after="#2a78d6"),

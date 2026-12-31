@@ -224,6 +224,11 @@ the same environment as the launching terminal. The command restricts the
 }
 ```
 
+A first task that shows whether it works:
+
+> Check the Mac's status. If it's available, open Calculator, multiply 17 by 25
+> and verify the answer. Return just the Calculator window. Leave other work alone.
+
 The server advertises screenshots, clicks, drags, scroll, typing, shortcuts, waiting,
 image matching, recording, file exchange and lifecycle controls. Availability depends
 on the guest and host. Treat the client as a trusted operator with access to guest accounts,

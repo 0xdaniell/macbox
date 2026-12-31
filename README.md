@@ -7,136 +7,141 @@
 
 <h1 align="center">MacBox</h1>
 
-<p align="center"><strong>Give your coding agents a Mac on Linux.</strong><br>
-They can work in macOS apps, build with Xcode and test on iPhone simulators. You can join in a browser.</p>
+<p align="center"><b>A full macOS desktop on your Linux PC.<br>Intel integrated graphics are enough.</b></p>
+
+<p align="center">macOS runs in a virtual machine and draws on your own GPU.<br>Open it in a window or a browser tab.</p>
 
 <p align="center">
-  <a href="#get-started">Get started</a> · <a href="docs/agents.md">Agent guide</a> · <a href="docs/ci.md">CI</a> · <a href="#performance">Measurements</a> · <a href="LICENSE">License</a>
+  <a href="https://github.com/0xdaniell/macbox/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/0xdaniell/macbox?color=2f6bff"></a>
+  <a href="#will-it-run-on-your-pc"><img alt="Runs on Linux, x86-64" src="https://img.shields.io/badge/runs%20on-Linux%20x86--64-2f6bff"></a>
+  <a href="#macos-26-or-macos-27"><img alt="Inside: macOS 26, with macOS 27 experimental" src="https://img.shields.io/badge/inside-macOS%2026%20%C2%B7%2027%20experimental-2f6bff"></a>
+  <a href="#license"><img alt="License: PolyForm Noncommercial" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-2f6bff"></a>
 </p>
 
-> [!IMPORTANT]
-> Apple's [macOS license](https://images.apple.com/legal/sla/docs/macOS27.pdf) allows macOS only on Apple hardware. MacBox includes no Apple software and gives you no rights to it. Read the [disclaimer](#disclaimer) before you install.
+<p align="center">
+  <a href="#will-it-run-on-your-pc"><b>Check your PC</b></a> · <a href="#set-it-up-in-an-afternoon">Set it up</a> · <a href="#safari-scrolls-at-110-frames-a-second">How fast it is</a> · <a href="docs/agents.md">For agents</a>
+</p>
 
-## What an agent can do
+![The macOS 26 desktop in MacBox on Linux. Safari shows the website of Nimbus, a weather app, next to an iPhone 17 Pro simulator running the app](docs/images/hero.jpg)
 
-Ask an agent to open a Mac app, reproduce a bug and return a screenshot of the
-affected window. It can start an installed Mac, work through MCP and release
-control when it finishes. The desktop stays available between tasks. A browser
-connection is optional.
+<p align="center"><sub>The whole screen of macOS 26 in MacBox, on an Intel integrated GPU. Nimbus is a demo app.</sub></p>
 
-For app development, choose the environment that matches your project. Xcode
-and simulator runtimes are separate Apple downloads.
+## Safari scrolls at 110 frames a second
 
-| Goal | Where to start | What to expect |
-| --- | --- | --- |
-| Use Mac apps, Xcode 27 and iOS 27 XCTest from an agent | [macOS 27 desktop](docs/desktop.md) | ARM64 guest, MCP input, screenshots, file transfer and private browser access. One shared desktop. |
-| Give each checkout its own iPhone simulator | [macOS 26 Tahoe](docs/setup.md) | Intel guest in Docker, Xcode 26, iOS 26, the `mac-sim` pool and [T3 Code's Device panel](docs/t3-code.md). |
-| Check a pull request | [CI guide](docs/ci.md) | Linux checks and a hosted Xcode job. A dedicated MacBox guest can run trusted work privately. |
+A Mac in a virtual machine has long meant living [without graphics acceleration](https://github.com/kholia/OSX-KVM#setting-expectations-right). In MacBox, macOS draws through the GPU you already have, and Linux keeps using it too. On November 5 we measured the desktop at 3440×1440 on an Intel Core Ultra 7 265, using only the graphics built into the processor:
 
-The macOS 27 path is experimental. [See what passed on the actual guest](docs/ci.md#measured-on-macbox)
-before choosing it for iOS work. The Tahoe pool and its performance numbers
-apply to the older environment.
+| On the macOS desktop | Frames a second |
+| --- | ---: |
+| Scrolling a local page in Safari | 110 |
+| Dragging a window | 129–130 |
 
-## Get started
+The harder test is an iPhone simulator at full resolution, scrolling a list under Liquid Glass. On the same chip, Reims vGPU as it shipped on October 26 managed 17 frames a second. MacBox reaches 120, the most that iPhone's screen can show.
 
-Already have a managed Mac? Run `macbox27 status` and use the
-[shared Mac skill](src/desktop/skills/macbox27/SKILL.md). It points to the
-existing installation, including its startup and access controls.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/fps-dark.svg">
+  <img alt="Frames per second of one iPhone 17 Pro simulator at 3x: 17.2 with Reims vGPU as it shipped on October 26, 39 with MacBox on October 28, 50.6 and then 70 on November 5, and 120 with the build MacBox makes now" src="docs/images/fps-light.svg" width="760">
+</picture>
 
-For a **new** macOS 27 desktop, check the host first. This step creates no VM.
+The GPU sets the limit. Two of these simulators run at 51 to 54 frames a second each. On an older Meteor Lake laptop, one lighter simulator ran at [22 to 56](https://github.com/0xdaniell/macbox/issues/29), depending on the power profile. [Every measurement and how it was made](docs/performance.md).
+
+**How it works.** [Reims vGPU](https://github.com/steelbrain/reims-vgpu) gives the virtual machine the graphics device that macOS already has a driver for, and [metal2vulkan](https://github.com/steelbrain/metal2vulkan) turns Apple's Metal into Vulkan for your GPU. Both are the work of Anees Iqbal. MacBox adds the patches behind the jump from 17 to 120, which remove most of the copying between the Mac's memory and the GPU. [Architecture](docs/architecture.md) · [Patches](src/patches/README.md)
+
+## Use it as a desktop, or hand it to an agent
+
+- **In a window.** On a Wayland desktop, `macbox view local` opens macOS next to your Linux apps. The picture goes straight to the screen, with no video encoding.
+- **In a browser tab.** Open it on the same PC, or from another computer [through an SSH tunnel](docs/setup.md#4-create-the-vm). It has no password, so it listens only on your own machine until you change that.
+- **With Xcode.** Install Xcode 26 and get a pool of iPhone simulators running iOS 26.
+- **With Claude Code or Codex.** Each Expo app you work on can claim its own simulator while one is free. There an agent builds it, taps through it and records the result. An agent can also click and type anywhere on the Mac. [Agent guide](docs/agents.md)
+
+There is no sound, because MacBox creates the virtual machine with audio off.
+
+## Will it run on your PC?
+
+You need Linux on an x86-64 processor with KVM and AVX2, 16 GB of RAM or more, about 150 GB free on an SSD, and Docker. The GPU matters most:
+
+| GPU | What we know |
+| --- | --- |
+| Intel Arrow Lake | Our own PC. The table and chart above come from it. |
+| Intel Core Ultra 226V | [Reported working](https://github.com/0xdaniell/macbox/issues/6) on a laptop. |
+| Intel Meteor Lake | [Works with the `i915` driver](https://github.com/0xdaniell/macbox/issues/29). With `xe`, MacBox leaves its speed tuning off. |
+| NVIDIA | Experimental. One [RTX 5060 Ti report](https://github.com/0xdaniell/macbox/issues/33), with rendering work still open. |
+| AMD | Reims vGPU supports it. Nobody has reported a MacBox run yet. |
+
+Running it on AMD? [Tell us how it went](https://github.com/0xdaniell/macbox/issues/new/choose), and your GPU goes in this table.
+
+These commands check your PC in a few seconds. They write a config file, an SSH key and an SSH shortcut, and start nothing.
 
 ```sh
 git clone https://github.com/0xdaniell/macbox && cd macbox
+./macbox init
+./macbox doctor
+```
+
+```text
+host
+  ok    x86-64
+  ok    CPU virtualization (VT-x/AMD-V)
+  ok    AVX2
+  ok    /dev/kvm
+  ok    GPU /dev/dri/renderD128: Intel Arrow Lake (the GPU macbox is measured on)
+  ok    vm.max_map_count 2097152
+  ok    RAM 60 GB
+```
+
+Fix every `FAIL` before you go on. The [host guide](docs/setup.md#1-the-host) explains the requirements.
+
+## Set it up in an afternoon
+
+> [!IMPORTANT]
+> Apple's macOS license allows macOS only on Apple hardware, so running it on another PC can breach that license. MacBox includes no Apple software and gives you no rights to it. Read the [disclaimer](#disclaimer) before you install.
+
+Plan on two to three hours, mostly downloads and builds. A coding agent can do nearly all of it, including the clicks in Apple's installer:
+
+```text
+Set up MacBox on this machine: https://github.com/0xdaniell/macbox
+Follow its AGENTS.md for macOS 26 and ask me before changing the host.
+```
+
+Or do it yourself. After `doctor` passes:
+
+```sh
+./macbox build     # the graphics stack, 20 to 60 minutes
+./macbox create    # a virtual machine, with macOS from Apple
+./macbox up        # the Mac's screen, at http://127.0.0.1:6081/
+./macbox next      # what is done, and the next step
+```
+
+Run `./macbox next` again after each step. It takes you through installing macOS until its desktop is on your screen, then through Xcode, the simulators and the agent tools if you want them. [Setup, step by step](docs/setup.md) · [Troubleshooting](docs/troubleshooting.md) · [Updating](docs/setup.md#updating)
+
+Not at your Linux PC right now? Star MacBox to find it again when you are.
+
+## macOS 26 or macOS 27?
+
+Start with macOS 26. It is the last macOS for Intel processors, so your PC runs its code directly. macOS 27 is made only for Apple's own chips, so on a PC its code has to be translated.
+
+| | macOS 26 | macOS 27, experimental |
+| --- | --- | --- |
+| Good for | A desktop, Xcode 26 and several iPhone simulators | Xcode 27, [iOS 27 tests](docs/ci.md) and agents that connect over MCP |
+| Tested | The speeds above | Xcode 27.3 built and ran a small Mac app, and two tests passed on an iPhone simulator |
+| Needs | The PC described above | Linux 7.2 or later, 7.3.9 if it swaps, and [a few more things](docs/desktop.md#start-here) |
+| Setup | [Setup guide](docs/setup.md) | [Desktop guide](docs/desktop.md) |
+
+We ran macOS 27 on a graphics build we patched ourselves. The build its installer downloads has passed only our checks with small Linux guests. Across six edits to that small app, the new result took a median of [four seconds](docs/ci.md#rootstock-beta-7). To see whether your PC qualifies, without installing anything:
+
+```sh
 ./macbox desktop plan
 ```
 
-Review the [host requirements and disk sizing](docs/desktop.md#start-here).
-Choose space for Xcode, simulators and builds **before** restoring the system.
-On a licensed, prepared host, `./macbox desktop` installs the tools, restores
-macOS and prints a private browser link. Complete setup in the guest.
+## Contributing and credits
 
-### Connect an agent
-
-For a standalone install, register this local stdio server with your MCP client.
-Use the absolute path to the checkout that owns the VM.
-
-```json
-{
-  "mcpServers": {
-    "macbox": {
-      "command": "/absolute/path/to/macbox",
-      "args": ["desktop", "mcp"]
-    }
-  }
-}
-```
-
-Give the agent a first task.
-
-> Check the Mac's status. If it's available, open Calculator, multiply 17 by 25
-> and verify the answer. Return just the Calculator window. Leave other work alone.
-
-For several agents use the [managed setup](docs/recovery.md#agents-on-a-shared-desktop).
-It coordinates input and limits lifecycle commands. Everyone with access can
-see the same screen and operate the logged-in account. Give access only to
-trusted projects.
-
-### Xcode and simulators
-
-Install the matching Xcode in the guest, complete first launch and select the
-iOS runtime you need. The simulator SDK alone cannot run an iPhone. Check
-the [developer environment](docs/ci.md#check-a-mac) before scheduling builds.
-
-On a configured **Tahoe** host, work from an app checkout.
-
-```sh
-mac-sim up
-mac-sim run
-mac-sim snapshot
-mac-sim down
-```
-
-The [agent guide](docs/agents.md) covers device input, recordings and how
-separate checkouts claim simulators.
-
-## What you need
-
-- **macOS 27** on x86-64 Linux uses KVM, a compatible Vulkan GPU, Python 3.12+
-  and a suitable kernel. Use Linux 7.3.9+ on machines that can swap. The
-  x86-64 installer prefers [Rootstock beta 7](docs/desktop.md#architecture).
-  Run `./macbox desktop verify` after installation. The older weekly uses TCG.
-- **Tahoe** uses KVM, AVX2, Docker or Podman, 16 GB RAM or more and about
-  150 GB free on SSD. See [GPU and host support](docs/setup.md#1-the-host).
-
-## Performance
-
-- **macOS 27** built and ran a small Swift tool with Xcode 27.3 and verified
-  its Metal output. Six edits took a median 4.04 seconds each through receiving
-  the result. Two iOS 27.3 XCTest cases passed in both runs, taking 53 and
-  32 seconds including the build. [Timings and scope](docs/ci.md#rootstock-beta-7).
-- **Tahoe** reached 120 fps on an iPhone 17 Pro simulator at 3× on an Intel
-  integrated GPU in GlassBench. [Frame timings and multi-device results](docs/performance.md).
-
-## Docs
-
-- [Agent setup](AGENTS.md) and [operating the Mac](docs/agents.md)
-- [macOS 27 architecture](docs/desktop.md#architecture), [private portal and recovery](docs/recovery.md)
-- [Tahoe installation and updates](docs/setup.md), [architecture](docs/architecture.md) and [troubleshooting](docs/troubleshooting.md)
-- [CI and development workloads](docs/ci.md), [benchmarks](src/bench/apple/README.md) and [patches](src/patches/README.md)
-- [Contributing](.github/CONTRIBUTING.md) and [website](https://0xdaniell.github.io/macbox/)
-
-## Credits
-
-MacBox is glue and tuning around other people's work, above all Reims vGPU, metal2vulkan, reims-util and their QEMU fork by Anees Iqbal ([steelbrain](https://github.com/steelbrain)). [docs/credits.md](docs/credits.md) lists every project MacBox builds, runs or downloads, and its license.
+A bug, a fix, a number from your own machine or an idea you haven't built are all welcome in [issues and pull requests](.github/CONTRIBUTING.md). MacBox stands on other people's work, above all Reims vGPU, metal2vulkan, reims-util and the QEMU fork by Anees Iqbal ([steelbrain](https://github.com/steelbrain)). [Credits](docs/credits.md) lists every project and its license.
 
 ## License
 
-MacBox's own code and documents are under the [PolyForm Noncommercial License 1.0.0](LICENSE). Use it, change it and share it for any noncommercial purpose: yourself, a hobby, research, teaching, a school, a charity, a public body. **Commercial use needs the author's permission**: open an issue to ask.
-
-The patches in `src/patches/` modify Reims vGPU and metal2vulkan, and stay under those projects' terms, `GPL-2.0-or-later OR LGPL-3.0-or-later`; those in `src/patches/qemu` modify QEMU and are `GPL-2.0-or-later` ([src/patches/README.md](src/patches/README.md)). Everything MacBox builds or downloads keeps its own license ([docs/credits.md](docs/credits.md)).
+MacBox's own code and documents are under the [PolyForm Noncommercial License 1.0.0](LICENSE). You can use, change and share it for any noncommercial purpose, such as a hobby, research, teaching or a charity. **Commercial use needs the author's permission**, so open an issue to ask. The patches keep the [licenses of the projects they modify](src/patches/README.md#licenses).
 
 ## Disclaimer
 
-**MacBox is provided as is, without warranty, and the licensor disclaims liability to the extent permitted by law.** See the [license](LICENSE#no-liability) and the full [disclaimer](DISCLAIMER.md), including risks of data loss, security exposure and third-party license violations. Back up your data before use.
+MacBox is provided as is, without warranty, and the licensor disclaims liability to the extent permitted by law. Virtual machines and changes to your system can lose or expose data, so back up first. The [full disclaimer](DISCLAIMER.md) covers the other risks.
 
-MacBox ships no Apple software and grants no rights to it. Apple's macOS license restricts use to Apple-branded hardware. Running macOS on other hardware can breach that license. Review the [applicable Apple terms](https://www.apple.com/legal/sla/) before installation. You are responsible for obtaining the rights needed for your use. MacBox is not affiliated with or endorsed by Apple Inc.
+MacBox ships no Apple software and grants no rights to it. Apple's macOS license restricts use to Apple-branded hardware, and running macOS on other hardware can breach it. Review the [Apple terms](https://www.apple.com/legal/sla/) for your version. You are responsible for having the rights your use needs. MacBox is not affiliated with or endorsed by Apple Inc.

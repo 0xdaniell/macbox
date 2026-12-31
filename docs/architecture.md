@@ -60,6 +60,7 @@ and the QEMU command line; `reims-ctl command mac` (inside the container) prints
   container's port 22 to the guest, and Docker publishes that as `127.0.0.1:$MACBOX_SSH_PORT`.
   reims-ctl's own forward would listen on the container's loopback, which Docker can't publish.
 - `-set drive.disk.discard=unmap` (guest TRIM frees space) and `cache=$MACBOX_DISK_CACHE`.
+- `--audio false`: the VM has no sound. Selkies streams no audio either.
 - `--video-acceleration=false`, a borderless window,
   `REIMS_VGPU_STATS=1` (a line of frame statistics a second in `logs/qemu.log`).
 - Before each start: `WAYLAND_DISPLAY` (sway's, or the host's), and the GPU tuning:

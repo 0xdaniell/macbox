@@ -1,6 +1,6 @@
-# macbox
+# MacBox
 
-> MacBox gives coding agents a Mac on Linux. The experimental macOS 27 desktop uses MCP for direct input, files and screenshots. A browser viewer is optional. The macOS 26 Tahoe guest provides Xcode 26 and an iOS 26 simulator pool for separate checkouts.
+> MacBox runs a full macOS desktop on a Linux PC, in a virtual machine drawn by the PC's own GPU. macOS 26 (Tahoe) is the version its speeds were measured on, with Xcode 26 and a pool of iOS 26 simulators for separate checkouts. The macOS 27 desktop is experimental and adds MCP for direct input, files and screenshots. People and coding agents can use either.
 
 License: PolyForm Noncommercial 1.0.0 for macbox's own code (noncommercial use; commercial use needs permission); the patches stay GPL-2.0-or-later OR LGPL-3.0-or-later (GPL-2.0-or-later for the QEMU ones).
 
@@ -45,4 +45,4 @@ publishing on their behalf.
 
 The same project as a one-page website, with a Markdown copy at `index.md`.
 
-- [Overview](https://0xdaniell.github.io/macbox/index.md): what macbox is, what you need, how to set it up
+- [Overview](https://0xdaniell.github.io/macbox/index.md): what MacBox is, how fast it is, what you need, how to set it up
