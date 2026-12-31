@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+os.umask(0o077)
+sys.dont_write_bytecode = True
+home = Path(__file__).resolve().parent
+app = home / "agent-app"
+sys.path.insert(0, str(app / "src/desktop"))
+from agent import viewer
+
+env = os.environ.copy()
+env.update(MACBOX_DESKTOP_HOME=str(home), MACBOX_REIMS_DIR=str(home / "current"),
+           MACBOX_DESKTOP_DISK_GIB=env.get("MACBOX_DESKTOP_DISK_GIB", "192"),
+           PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1",
+           LD_LIBRARY_PATH=os.pathsep.join(filter(None, (str(home / "lib"), env.get("LD_LIBRARY_PATH")))),
+           PATH=str(home / "bin") + os.pathsep + env["PATH"])
+args = sys.argv[1:] or ["status"]
+cmd = args[0]
+read = "status plan verify stats logs show".split()
+actions = "on screenshot find wait click move scroll drag key type type-password record send receive stop".split()
+argv = [str(app / "macbox"), "desktop", *args]
+if cmd in read:
+    os.execve(argv[0], argv, env)
+if cmd not in actions + ["take", "yield"]:
+    print("macbox27", *read, "| take", *actions, "yield", file=sys.stderr)
+    sys.exit(0 if cmd in ("help", "-h", "--help") else 2)
+if cmd in ("take", "yield", "on", "stop", "type", "type-password") and len(args) != 1:
+    sys.exit("Unexpected arguments. Use stdin for type. Shutdown is graceful only.")
+ident = next((env[k] for k in ("MACBOX_SESSION", "T3CODE_THREAD_ID", "CODEX_THREAD_ID",
+                              "CLAUDE_CODE_SESSION_ID") if env.get(k)), None)
+if not ident:
+    sys.exit("Set MACBOX_SESSION to a unique stable ID for this operator.")
+boot = Path("/proc/sys/kernel/random/boot_id").read_text()
+owner = hashlib.sha256((boot + ident).encode()).hexdigest()
+
+def lock(name):
+    handle = (home / name).open("a+")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("Desktop control is busy. Wait for the current action to finish.")
+    handle.seek(0)
+    return handle
+
+def renew(handle):
+    handle.seek(0)
+    handle.truncate()
+    handle.write(f"{owner} {time.monotonic() + 90}")
+    handle.flush()
+
+with lock(".cli-control") as lease:
+    previous = lease.read().split()
+    if previous and len(previous) != 2:
+        sys.exit("Invalid control state. Inspect the local lease.")
+    active = previous and float(previous[1]) > time.monotonic() and float(previous[1]) <= time.monotonic() + 90
+    if active and previous[0] != owner:
+        sys.exit("Another session holds this Mac. Wait for yield or 90 seconds of inactivity.")
+    if cmd == "yield":
+        lease.truncate(0)
+        sys.exit()
+    if cmd != "take" and not active:
+        sys.exit("Use macbox27 take, then check a fresh screenshot before input.")
+    if cmd != "type-password":
+        control = lock(".control")
+    if viewer(home):
+        sys.exit("A browser viewer is connected. Coordinate before controlling the Mac.")
+    renew(lease)
+    if cmd == "take":
+        print("Reserved for this session. Idle expiry 90 seconds. Finish with macbox27 yield.")
+        sys.exit()
+    if cmd == "record":
+        control.close()
+        lease.close()
+        os.execve(argv[0], argv, env)
+    code = subprocess.call(argv, env=env)
+    renew(lease)
+    sys.exit(code)

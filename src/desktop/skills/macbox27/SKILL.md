@@ -1,28 +1,34 @@
 ---
 name: macbox27
-description: Use for the shared macOS 27 MacBox VM on Linux. Start the Mac, use Xcode and Mac apps, transfer files and take screenshots or short recordings through macbox27 MCP without a browser.
+description: On-demand access to the shared macOS 27 desktop on Atlas. Use for Finder, TextEdit, the Xcode graphical interface, desktop apps, Mac windows, desktop screenshots and files. Use the installed macbox27 CLI.
 ---
 
-This Mac has one desktop. Use the installed `macbox27` launcher and MCP server for the same VM. Do not start another VM from a checkout. For a simulator task use the platform's device tools.
+# The shared Mac
 
-1. Call `list_vms` or `vm_status` with VM `macbox27`. From a shell use `macbox27 status`. An idle connection does not turn it on. If stopped, use `start_vm` with just `vm` or `macbox27 on`. Inspect any startup hold. Preserve suspended or interrupted guests.
-2. Take a fresh `screenshot`. Check who is using the Mac. Coordinate with a human viewer before typing. Use the returned view number and picture coordinates. A running process may still be booting. Wait for the login screen, desktop or app and verify the result of each uncertain action.
-3. Only at the local user's **focused, masked login password field**, with no other viewer, use `release_control` and then `macbox27 type-password` if a local credential is configured. It only types. Check focus and press Return separately. Never print the credential, use it for an Apple Account or enter it into a dialog supplied by an app. Leave personal sign-ins, terms and verification codes to the owner.
-4. Use `click`, `drag`, `move`, `scroll`, `press_keys`, `type_text` and `wait`. For predictable intermediate actions set `picture: false` and `wait: false`. Take one picture at the decision point. Prefer direct MCP to an open browser or repeated polling. Check the actual output in the app.
-5. Only when requested, use `record` or `do` with `record` to capture a short private animated PNG. The current Reims recorder has no audio or pointer and a limit of 10 fps and 60 seconds. Use an absolute, unused path in a private directory. Do not record credentials or private windows. For authorized files use `send_files` or `receive_files` if supported by this guest. Verify delivery on both sides.
-6. MCP reserves input and file transfers on first use. If busy, wait for the other agent. Call `release_control` on completion or handoff, even after viewing. It frees the picture cache. Take a new screenshot when you resume. Release is automatic on disconnect or after 45 seconds without input. Browser and direct shell operators are outside this lock.
-7. Leave other people's work alone. Do not stop the shared Mac on disconnect. Only when the owner wants shutdown, confirm work is saved, the browser is disconnected and other users are done. Use `stop_vm` without forced options. Resolve save prompts and verify `vm_status`. Use `macbox27 stats 15` for passive VM counters.
+Use the installed `macbox27` command from any checkout. It controls one existing Mac. Avoid opening a browser, starting a second copy, changing VM settings or restoring disks. It costs about 11 GB of RAM while on. For iOS and Android builds, tests and simulators use the `simulators` skill, which needs no Mac.
 
-### Xcode and tests
+1. Run `macbox27 status` and note whether the Mac was already running. Run `macbox27 take` to reserve control. Wait if another agent or viewer has it. T3 identifies this session across shell calls. Outside T3 with no session ID, set a unique `MACBOX_SESSION` for this operator and reuse it.
+2. Only if stopped and a desktop is needed, run `macbox27 on`. If held, read `macbox27 plan` and the reason. Respect memory and storage limits. Preserve suspended and interrupted guests.
+3. Make a private capture directory with `out=$(mktemp -d "$TMPDIR/mac.XXXXXXXX")`. Run `macbox27 screenshot -o "$out/screen.png"` and inspect the current image before input. A running VM may still be booting. Do not disturb other users. Control expires after 90 idle seconds. After expiry or a handoff take control and inspect again before input.
+4. Only at the focused and masked password field on the local login screen with no viewer, use `macbox27 type-password`. It only types. Verify focus afterwards, then press Return separately. Never print a password or use the saved credential for Apple or an app dialog. Leave terms, personal sign-ins and verification codes to the owner.
+5. Save your work. If you started the Mac, confirm all jobs have finished, take a fresh screenshot and verify no other user, viewer, unsaved work or pending task needs it. Then use `macbox27 stop` and verify `macbox27 status` reports stopped. Address save prompts safely. If already running on arrival or in doubt, leave it running and explain why.
+6. Always run `macbox27 yield` on handoff or exit, including failed starts. It only releases your session's control.
 
-Check `xcode-select -p`, `xcodebuild -version` and `xcodebuild -checkFirstLaunchStatus` inside the Mac. Use the project's scheme and `xcodebuild -scheme NAME -showdestinations` to check for an eligible iPhone. A simulator SDK or a generic destination alone cannot run XCTest.
+## Desktop actions
 
-Use a fresh working directory for each build. Files sent to the guest are read-only. Copy the project to writable storage first. Check commands before Return and verify the exit code and test count. During heavy disk activity Terminal input can lose characters. Prefer transferring a reviewed script to retyping long commands.
+Use native display pixels. Check the screen after navigation, uncertain actions and before sending sensitive input. Use `macbox27 wait settle --seconds 5` to wait for a quiet screen. Verify the actual result.
 
-For interactive iPhone control use the platform's device tools. For unattended CI use a dedicated guest. The shared Mac contains the owner's desktop and account data.
+```bash
+macbox27 key cmd+space
+printf '%s' 'TextEdit' | macbox27 type
+macbox27 key return
+macbox27 move 420 320
+macbox27 click 420 320
+macbox27 scroll 420 320 --down 2
+macbox27 drag 420,320 620,320
+macbox27 screenshot --area 320,240,640,480 -o "$out/detail.png"
+```
 
-### Screenshots
+Add the crop origin to local coordinates before clicking. Use `macbox27 send FILE` or `macbox27 receive DIR` only for authorized transfers supported by the guest. Verify delivery. Use `macbox27 stats 15` for a short passive sample.
 
-- The managed server returns stills up to 1600 pixels wide. Check the returned picture and display sizes. On an older server, pass `max_width: 1600` explicitly.
-- For text, UI details or repeated checks of one window, request `screenshot` with `area: {x, y, width, height}` in **display pixels**. Include its origin when mapping from an earlier crop. Click using the new view and coordinates within that picture.
-- To deliver a native PNG, use `save` with a new absolute private path. Limit it to the relevant area. Use `picture: false` if only the file is needed. Never share sensitive windows.
+On request, use `macbox27 record --seconds 5 -o "$out/demo.png"` for a private animated PNG. The recorder supports up to 10 fps and 60 seconds, without pointer or sound. Never record credentials or private windows.
