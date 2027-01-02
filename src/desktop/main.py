@@ -389,8 +389,7 @@ def main():
         print(json.dumps(stats.sample(lookup(ctl), int(args.args[0]) if args.args else 5)))
     elif cmd == "mcp":
         if (home / "recovery.toml").exists():
-            import agent
-            return agent.serve(ctl, home, binary, env)
+            raise ValueError("Use the macbox27 command for a managed desktop")
         os.execve(binary, [str(binary), "mcp-server", VM], env)
     elif cmd == "stop":
         ctl("stop", VM, "--timeout", "0")

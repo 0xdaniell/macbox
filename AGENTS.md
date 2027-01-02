@@ -5,13 +5,13 @@ If `command -v macbox27` finds an installed managed desktop, use `macbox27 statu
 A checkout with different environment variables can create a second disk.
 
 Choose the task before installing anything. For a Mac app, work on the existing
-desktop with MCP. For Xcode builds, check the selected developer directory,
+desktop with the `macbox27` command. For Xcode builds, check the selected developer directory,
 first launch and the required simulator runtime in the guest. Get the owner's
 approval for Apple terms and leave personal sign-ins to them.
 For automated tests follow [the CI guide](docs/ci.md).
 Keep public jobs on hosted runners. The shared desktop contains private state.
 
-For a new macOS 27 desktop or browser and MCP access to that desktop, start with
+For a new macOS 27 desktop or browser access to that desktop, start with
 `./macbox desktop plan` and [docs/desktop.md](docs/desktop.md). Use `desktop` subcommands
 throughout. They use their own VM, disk, browser port and registry. Keep the Linux kernel
 guard in place because older kernels can corrupt guest memory. Check the license and ask before

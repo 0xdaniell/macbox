@@ -207,35 +207,29 @@ fresh link on first installation, with the same private home and revision as abo
 
 ```sh
 ln -s "app-$revision" "$H/agent-app"
-install -m 700 src/desktop/systemd/desktop "$H/agent"
+install -m 700 src/desktop/systemd/agent "$H/agent"
 ln -s "$H/agent" "$HOME/.local/bin/macbox27"
 macbox27 status
 ```
 
-Register the absolute path to `$H/agent` with argument `mcp` as an on-demand
-local stdio server in trusted projects. The [agent skill](../src/desktop/skills/macbox27/SKILL.md)
-can also be linked from the pinned tree. Anyone with this access can see and
-operate the same Mac. This is cooperative scheduling, not a security boundary.
+The [agent skill](../src/desktop/skills/macbox27/SKILL.md) teaches the command.
+Anyone with this access can see and operate the same Mac. This is cooperative
+scheduling, not a security boundary.
 
-Opening MCP leaves the Mac off until `start_vm` or `macbox27 on`.
-Both check the same installed registry. A stopped guest starts in a user systemd
-scope so the display outlives the client. Startup takes the recovery lock, checks
-the kernel, authorization, space, memory and Reims again and never restores a disk.
-It preserves suspended guests. A running guest is left in place. The browser
+`macbox27 status`, `plan`, `verify`, `stats`, `logs` and `show` only read.
+Everything else needs `macbox27 take`, which reserves the desktop for one
+session. The session comes from `MACBOX_SESSION` or the T3 Code, Codex or Claude
+Code thread. The reservation ends with `macbox27 yield` or after 90 seconds
+without a command. It is refused while a browser viewer is connected.
+
+`macbox27 on` checks the installed registry. A stopped guest starts in a user
+systemd scope so the display outlives the client. Startup takes the recovery lock,
+checks the kernel, authorization, space, memory and Reims again and never restores
+a disk. It preserves suspended guests. A running guest is left in place. The browser
 encoder only runs for a video viewer. The compositor stays available for reconnects.
 
-Managed MCP requests still images up to 1600 pixels wide, including the result
-of an input action. Explicit size limits and recording settings take precedence.
-For small text, request a screenshot of an `area` in display pixels. This keeps
-the original detail when the region fits and avoids sending the entire desktop.
-The `save` option writes a native PNG independently of the inline preview.
-
-The first input or file operation holds an advisory lock until `release_control`,
-client exit or 45 seconds after the last such operation. Screenshots remain available.
-Explicit release also drops the agent's Reims process and its picture history.
-The next action reopens the connection. Always use a new view after handoff.
-This does not exclude browser or raw CLI input. MCP hides restore, snapshot rollback,
-suspend and forced shutdown. Normal shutdown is refused during an active video session.
+The command has no restore, snapshot rollback, suspend or forced shutdown.
+`macbox27 stop` asks macOS to shut down normally.
 
 Optional local login uses a private `$H/macbox-login.cred` encrypted with
 `systemd-creds --user encrypt --name=macbox-login`. Supply a JSON object with
@@ -245,7 +239,7 @@ All clients with the same Linux identity can decrypt this credential. The CLI
 `type-password` sends only the printable ASCII password over stdin, without
 Return. It cannot tell which window is focused. Follow the skill before using it.
 
-Removing the client's MCP entry, launcher link and skill link rolls back agent
+Removing the launcher link and skill link rolls back agent
 access without stopping the VM. Restore the previous pinned agent link for a downgrade.
 
 ## Verify and retire

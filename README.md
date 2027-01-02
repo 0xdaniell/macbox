@@ -20,7 +20,7 @@ They can work in macOS apps, build with Xcode and test on iPhone simulators. You
 ## What an agent can do
 
 Ask an agent to open a Mac app, reproduce a bug and return a screenshot of the
-affected window. It can start an installed Mac, work through MCP and release
+affected window. It can start an installed Mac, work from the shell and release
 control when it finishes. The desktop stays available between tasks. A browser
 connection is optional.
 
@@ -29,7 +29,7 @@ and simulator runtimes are separate Apple downloads.
 
 | Goal | Where to start | What to expect |
 | --- | --- | --- |
-| Use Mac apps, Xcode 27 and iOS 27 XCTest from an agent | [macOS 27 desktop](docs/desktop.md) | ARM64 guest, MCP input, screenshots, file transfer and private browser access. One shared desktop. |
+| Use Mac apps, Xcode 27 and iOS 27 XCTest from an agent | [macOS 27 desktop](docs/desktop.md) | ARM64 guest, command-line or MCP input, screenshots, file transfer and private browser access. One shared desktop. |
 | Give each checkout its own iPhone simulator | [macOS 26 Tahoe](docs/setup.md) | Intel guest in Docker, Xcode 26, iOS 26, the `mac-sim` pool and [T3 Code's Device panel](docs/t3-code.md). |
 | Check a pull request | [CI guide](docs/ci.md) | Linux checks and a hosted Xcode job. A dedicated MacBox guest can run trusted work privately. |
 
@@ -76,8 +76,8 @@ Give the agent a first task.
 > Check the Mac's status. If it's available, open Calculator, multiply 17 by 25
 > and verify the answer. Return just the Calculator window. Leave other work alone.
 
-For several agents use the [managed setup](docs/recovery.md#agents-on-a-shared-desktop).
-It coordinates input and limits lifecycle commands. Everyone with access can
+For several agents use the [managed setup](docs/recovery.md#agents-on-a-shared-desktop)
+and its `macbox27` command. It coordinates input and limits lifecycle commands. Everyone with access can
 see the same screen and operate the logged-in account. Give access only to
 trusted projects.
 
