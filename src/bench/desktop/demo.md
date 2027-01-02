@@ -28,7 +28,7 @@ unlocked, on a static desktop, with no other agents using it.
 ```sh
 umask 077
 run=$(mktemp -d "$TMPDIR/macbox-demo.XXXXXXXX")
-./macbox desktop screenshot -o "$run/desktop.png"
+./macbox screenshot -o "$run/desktop.png"
 ```
 
 Inspect the **entire** PNG first. Pass it to the next command only if you approve

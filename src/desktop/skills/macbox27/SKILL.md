@@ -1,16 +1,16 @@
 ---
 name: macbox27
-description: On-demand access to the shared macOS 27 desktop on Atlas. Use for Finder, TextEdit, the Xcode graphical interface, desktop apps, Mac windows, desktop screenshots and files. Use the installed macbox27 CLI.
+description: Use the macOS 27 desktop on this Linux computer with the macbox27 command. Use for Mac apps, Finder, Xcode, iPhone simulators on the Mac, Mac windows, screenshots and files.
 ---
 
-# The shared Mac
+# The Mac
 
-Use the installed `macbox27` command from any checkout. It controls one existing Mac. Avoid opening a browser, starting a second copy, changing VM settings or restoring disks. It costs about 11 GB of RAM while on. For iOS and Android builds, tests and simulators use the `simulators` skill, which needs no Mac.
+Use the installed `macbox27` command from any checkout. It controls one existing Mac. Avoid opening a browser, starting a second copy, changing VM settings or restoring disks. It costs about 11 GB of RAM while on. If a `simulators` skill is installed, use it for iOS and Android builds and tests. It needs no Mac.
 
-1. Run `macbox27 status` and note whether the Mac was already running. Run `macbox27 take` to reserve control. Wait if another agent or viewer has it. T3 identifies this session across shell calls. Outside T3 with no session ID, set a unique `MACBOX_SESSION` for this operator and reuse it.
+1. Run `macbox27 status` and note whether the Mac was already running. Run `macbox27 take` to reserve control. Wait if another agent or viewer has it. T3 Code, Codex and Claude Code identify this session by themselves. In another client, set a unique `MACBOX_SESSION` and reuse it.
 2. Only if stopped and a desktop is needed, run `macbox27 on`. If held, read `macbox27 plan` and the reason. Respect memory and storage limits. Preserve suspended and interrupted guests.
-3. Make a private capture directory with `out=$(mktemp -d "$TMPDIR/mac.XXXXXXXX")`. Run `macbox27 screenshot -o "$out/screen.png"` and inspect the current image before input. A running VM may still be booting. Do not disturb other users. Control expires after 90 idle seconds. After expiry or a handoff take control and inspect again before input.
-4. Only at the focused and masked password field on the local login screen with no viewer, use `macbox27 type-password`. It only types. Verify focus afterwards, then press Return separately. Never print a password or use the saved credential for Apple or an app dialog. Leave terms, personal sign-ins and verification codes to the owner.
+3. Make a private capture directory with `out=$(mktemp -d)`. Run `macbox27 screenshot -o "$out/screen.png"` and inspect the current image before input. A running VM may still be booting. Do not disturb other users. Control expires after 90 idle seconds. After expiry or a handoff take control and inspect again before input.
+4. `macbox27 type-password` types the Mac user's saved password without showing it. Use it only in a focused, masked password field of the login screen, Setup Assistant's new user or a macOS administrator prompt you caused. It refuses while a video viewer is connected. Verify focus afterwards, then press Return separately. Never use it for an Apple Account or inside an app. Leave Apple sign-ins and verification codes to the owner. Accept Apple's terms only if the owner allowed it.
 5. Save your work. If you started the Mac, confirm all jobs have finished, take a fresh screenshot and verify no other user, viewer, unsaved work or pending task needs it. Then use `macbox27 stop` and verify `macbox27 status` reports stopped. Address save prompts safely. If already running on arrival or in doubt, leave it running and explain why.
 6. Always run `macbox27 yield` on handoff or exit, including failed starts. It only releases your session's control.
 

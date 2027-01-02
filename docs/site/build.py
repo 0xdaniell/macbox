@@ -25,9 +25,11 @@ OUT = HERE / "_site"
 FROM_REPO = {  # repo file -> path in the site
     "docs/images/social-preview.jpg": "images/social-preview.jpg",
     "docs/images/logo.svg": "images/logo.svg",
+    "docs/images/hero.svg": "images/hero.svg",
+    "docs/images/hero-still.png": "images/hero-still.png",
     "docs/site/llms.txt": "llms.txt",
 }
-NAV = [(REPO_URL + "/blob/main/docs/setup.md", "Docs")]
+NAV = [(REPO_URL + "/blob/main/docs/desktop.md", "Docs")]
 
 
 def read_page(path):
@@ -65,7 +67,7 @@ def json_ld(page, guides):
         graph.append({
             "@type": "SoftwareSourceCode", "@id": absolute("/#software"), "name": NAME,
             "description": page["description"], "url": absolute("/"), "codeRepository": REPO_URL,
-            "programmingLanguage": ["Bash", "Python", "Swift"], "runtimePlatform": "Linux (x86-64, KVM)",
+            "programmingLanguage": ["Python", "JavaScript"], "runtimePlatform": "Linux (x86-64, KVM)",
             "targetProduct": {"@type": "SoftwareApplication", "name": NAME, "operatingSystem": "Linux",
                               "applicationCategory": "DeveloperApplication"},
             "license": "https://polyformproject.org/licenses/noncommercial/1.0.0/",
@@ -296,18 +298,16 @@ def build():
 
 # ---- checks: run on every build, so a broken link or a command that doesn't exist fails CI ----
 
-def cli_commands(script):  # the subcommands a script's top-level `case` dispatches
-    text = (ROOT / script).read_text()
-    found = re.findall(r"^  ([a-z0-9|-]+)\) ?", text, flags=re.M)
-    found.extend(re.findall(r"^if \[\[ \$\{1:-\} == ([a-z0-9-]+) \]\]; then", text, flags=re.M))
-    return {w for line in found for w in line.split("|")}
+def cli_commands():
+    sys.path.insert(0, str(ROOT / "src/desktop"))
+    from main import COMMANDS
+    return set(COMMANDS)
 
 
 def check(pages):
     problems = []
     seen_titles, seen_desc = {}, {}
-    macbox_cmds = cli_commands("macbox")
-    macsim_cmds = cli_commands("src/sims/bin/mac-sim")
+    macbox_cmds = cli_commands()
     files = {str(f.relative_to(OUT)) for f in OUT.rglob("*") if f.is_file()}
     for p in pages:
         for key in ("title", "description"):
@@ -324,7 +324,7 @@ def check(pages):
         # every command the page shows must exist in the CLI it names
         for block in re.findall(r"<code[^>]*>(.*?)</code>", p["body"], flags=re.S):
             text = html.unescape(re.sub(r"<[^>]+>", "", block))
-            for tool, known in (("macbox", macbox_cmds), ("mac-sim", macsim_cmds)):
+            for tool, known in (("macbox", macbox_cmds),):
                 # in command position: a line's start, after && ; | & or ./ (not `ssh macbox ...`, the SSH alias)
                 pattern = rf"(?:^|&&|;|\||&|\./)\s*(?<!ssh ){re.escape(tool)} ([a-z][a-z0-9-]*)"
                 for sub in set(re.findall(pattern, text, flags=re.M)):

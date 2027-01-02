@@ -2,12 +2,10 @@
 import os
 from pathlib import Path
 import re
-import sys
 import time
 import tomllib
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from macbench import hostprobe
+import hostprobe
 
 
 def accelerator(cmdline):

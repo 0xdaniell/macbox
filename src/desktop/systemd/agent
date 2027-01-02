@@ -22,7 +22,7 @@ env.update(MACBOX_DESKTOP_HOME=str(home), MACBOX_REIMS_DIR=str(home / "current")
            PATH=str(home / "bin") + os.pathsep + env["PATH"])
 args = sys.argv[1:] or ["status"]
 cmd = args[0]
-read = "status plan verify stats logs show".split()
+read = "status plan verify stats logs show web password".split()
 actions = "on screenshot find wait click move scroll drag key type type-password record send receive stop".split()
 argv = [str(app / "macbox"), "desktop", *args]
 if cmd in read:

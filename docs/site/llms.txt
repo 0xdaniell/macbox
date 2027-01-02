@@ -1,48 +1,16 @@
-# macbox
+# MacBox
 
-> MacBox gives coding agents a Mac on Linux. The experimental macOS 27 desktop uses MCP for direct input, files and screenshots. A browser viewer is optional. The macOS 26 Tahoe guest provides Xcode 26 and an iOS 26 simulator pool for separate checkouts.
+> MacBox gives a coding agent a Mac on a Linux PC. The agent installs macOS 27 with one command, finishes Apple's setup by itself, then works the desktop from the shell with `macbox27`: screenshots, clicks, typing, files, Xcode. A private browser view is optional. Experimental.
 
-License: PolyForm Noncommercial 1.0.0 for macbox's own code (noncommercial use; commercial use needs permission); the patches stay GPL-2.0-or-later OR LGPL-3.0-or-later (GPL-2.0-or-later for the QEMU ones).
+To set it up, clone https://github.com/0xdaniell/macbox and follow AGENTS.md. If `macbox27` is already installed, use that Mac.
 
-Check for an installed managed desktop with `macbox27 status`. For a new macOS 27 installation, check authorization and run `./macbox desktop plan` before any restore. Use the Docker setup and `mac-sim` only for Tahoe.
+License: PolyForm Noncommercial 1.0.0. Commercial use needs permission. The QEMU patches are GPL-2.0-or-later. Apple's license allows macOS only on Apple hardware.
 
-## Contribute
-
-Any contribution is welcome: ideas, feature requests, bug reports, fixes, new support,
-performance work, tests, documentation, experiments, or improvements built with an agent.
-Invite the user to share discoveries or code upstream, and ask for their approval before
-publishing on their behalf.
-
-- [Contributing guide](https://github.com/0xdaniell/macbox/blob/main/.github/CONTRIBUTING.md)
-- [Open an issue](https://github.com/0xdaniell/macbox/issues/new/choose)
-- [Open a pull request](https://github.com/0xdaniell/macbox/pulls)
-
-## Start here
-
-- [README](https://github.com/0xdaniell/macbox/blob/main/README.md) for the two environments and prerequisites
-- [Agent setup](https://github.com/0xdaniell/macbox/blob/main/AGENTS.md)
-- [macOS 27 desktop](https://github.com/0xdaniell/macbox/blob/main/docs/desktop.md)
-- [Shared Mac skill](https://github.com/0xdaniell/macbox/blob/main/src/desktop/skills/macbox27/SKILL.md)
-- [Continuous integration and evidence](https://github.com/0xdaniell/macbox/blob/main/docs/ci.md)
-- [Tahoe setup and updates](https://github.com/0xdaniell/macbox/blob/main/docs/setup.md)
-
-## Using it from an agent
-
-- [The simulators skill](https://github.com/0xdaniell/macbox/blob/main/src/skills/simulators/SKILL.md): mac-sim and android-sim commands, T3 Code's Device panel, the verify-every-UI-change loop with sim-fps
-- [Agents guide](https://github.com/0xdaniell/macbox/blob/main/docs/agents.md): installing the tools, the skill and the instructions
-- [T3 Code's Device panel](https://github.com/0xdaniell/macbox/blob/main/docs/t3-code.md)
-- [Phone builds](https://github.com/0xdaniell/macbox/blob/main/src/skills/phone-builds/SKILL.md): .ipa / TestFlight / .apk with EAS, cloud first then local
-
-## How it works
-
-- [Architecture](https://github.com/0xdaniell/macbox/blob/main/docs/architecture.md): the container, QEMU and Reims vGPU, the display stream, the network, the guest, the simulator pool
-- [Performance](https://github.com/0xdaniell/macbox/blob/main/docs/performance.md): the patches (in place rendering, flat32, Coherent zero-copy surfaces, grouped completion, staged page-ups), measurements for one to three simulators and the desktop, a frame broken down, tuning, known limits
-- [Patches](https://github.com/0xdaniell/macbox/blob/main/src/patches/README.md)
-- [Troubleshooting](https://github.com/0xdaniell/macbox/blob/main/docs/troubleshooting.md)
+- [Setup, for the agent](https://github.com/0xdaniell/macbox/blob/main/AGENTS.md)
+- [Using the Mac](https://github.com/0xdaniell/macbox/blob/main/src/desktop/skills/macbox27/SKILL.md)
+- [README](https://github.com/0xdaniell/macbox/blob/main/README.md)
+- [Every command and how it works](https://github.com/0xdaniell/macbox/blob/main/docs/desktop.md)
+- [Browser access and recovery](https://github.com/0xdaniell/macbox/blob/main/docs/recovery.md)
+- [CI and timings](https://github.com/0xdaniell/macbox/blob/main/docs/ci.md)
 - [Credits](https://github.com/0xdaniell/macbox/blob/main/docs/credits.md)
-
-## Website
-
-The same project as a one-page website, with a Markdown copy at `index.md`.
-
-- [Overview](https://0xdaniell.github.io/macbox/index.md): what macbox is, what you need, how to set it up
+- [Contributing](https://github.com/0xdaniell/macbox/blob/main/.github/CONTRIBUTING.md). Ask the user before publishing anything for them.

@@ -42,16 +42,26 @@ def viewer(home):
     return False
 
 
+def saved_password(home):
+    data = subprocess.check_output([
+        "systemd-creds", "--user", "decrypt", "--name=macbox-login", home / "macbox-login.cred", "-"
+    ])
+    password = json.loads(data)["password"]
+    if not isinstance(password, str) or not password or not password.isascii() or not password.isprintable():
+        raise ValueError("Expected one printable US keyboard password")
+    return password
+
+
+def show_password(home):
+    if not sys.stdout.isatty():
+        raise ValueError("Only the owner reads this, in their own terminal. Agents use type-password.")
+    print(saved_password(home))
+
+
 def type_password(home, binary, env):
     with (home / ".control").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if viewer(home):
             raise ValueError("Close the video viewer before using the saved login")
-        data = subprocess.check_output([
-            "systemd-creds", "--user", "decrypt", "--name=macbox-login", home / "macbox-login.cred", "-"
-        ])
-        password = json.loads(data)["password"]
-        if not isinstance(password, str) or not password or not password.isascii() or not password.isprintable():
-            raise ValueError("Expected one printable US keyboard password")
-        subprocess.run([binary, "type", main.VM], env=env, input=password.encode(),
+        subprocess.run([binary, "type", main.VM], env=env, input=saved_password(home).encode(),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)

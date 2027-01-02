@@ -1,4 +1,4 @@
-"""The macOS 27 desktop, kept separate from MacBox's Intel VM."""
+"""A macOS 27 desktop on Linux, for people and their agents."""
 import argparse
 import fcntl
 import json
@@ -21,8 +21,8 @@ NOTICE = ("Apple restricts macOS virtualization to qualifying Apple hardware. "
           "Review https://www.apple.com/legal/sla/docs/macOS27.pdf before installation.")
 ACTIONS = ("screenshot", "click", "move", "scroll", "drag", "key", "type", "find", "wait",
            "record", "send", "receive", "logs", "suspend", "show")
-COMMANDS = ("up", "video", "plan", "install", "verify", "doctor", "start", "web", "portal",
-            "recover", "release", "wake", "on", "type-password", "status", "stats", "stop", "mcp", *ACTIONS)
+COMMANDS = ("setup", "up", "video", "plan", "install", "verify", "doctor", "start", "web", "portal",
+            "recover", "release", "wake", "on", "type-password", "password", "status", "stats", "stop", "mcp", *ACTIONS)
 
 
 def free_memory():
@@ -154,7 +154,7 @@ def engine(release, *, required=False):
     if platform.machine() == "aarch64":
         return "ARM64 KVM (requires a compatible host CPU)"
     binary = release / "qemu/bin/qemu-system-aarch64"
-    result = subprocess.run([binary, "-accel", "help"], capture_output=True, text=True, timeout=10)
+    result = subprocess.run([binary, "-accel", "help"], capture_output=True, text=True, timeout=60)
     if result.returncode:
         if required:
             raise ValueError(f"Cannot run {binary}: {result.stderr.strip() or result.stdout.strip()}")
@@ -162,7 +162,7 @@ def engine(release, *, required=False):
     if "rootstock" not in result.stdout.split():
         return "TCG (this QEMU has no Rootstock)"
     probe = subprocess.run([binary, "-machine", "none", "-nodefaults", "-display", "none",
-                            "-accel", f"rootstock,check={MACOS}"], capture_output=True, text=True, timeout=20)
+                            "-accel", f"rootstock,check={MACOS}"], capture_output=True, text=True, timeout=60)
     return ("Rootstock candidate" if probe.returncode == 0 else "TCG fallback") + " — " + (
         probe.stdout.strip() or probe.stderr.strip())
 
@@ -200,10 +200,10 @@ def start(ctl, home, path, *, video=None, translator_gib=0, ipsw=MACOS, expected
         raise ValueError("VM registry changed during checks")
     if vm and vm["state"] == "running":
         if not path.is_socket():
-            raise ValueError("VM running without its browser socket. Check 'macbox desktop show'.")
+            raise ValueError("VM running without its browser socket. Check 'macbox show'.")
         return
     if vm and vm["state"] not in ("stopped", "suspended"):
-        raise ValueError(f"VM is {vm['state']}. Check 'macbox desktop show'.")
+        raise ValueError(f"VM is {vm['state']}. Check 'macbox show'.")
     check_kernel()
     if vm is None:
         print(NOTICE, flush=True)
@@ -227,12 +227,12 @@ def start(ctl, home, path, *, video=None, translator_gib=0, ipsw=MACOS, expected
     else:
         ctl("start", VM, "--headless")
     if not path.is_socket():
-        raise ValueError("Display socket missing after start. Check 'macbox desktop logs'.")
+        raise ValueError("Display socket missing after start. Check 'macbox logs'.")
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="macbox desktop", description=__doc__,
-                                     epilog="Default: up. Use plan first for a read-only check. "
+    parser = argparse.ArgumentParser(prog="macbox", description=__doc__,
+                                     epilog="Start with setup. "
                                      "Agent actions take reims-ctl arguments without a VM name. " + NOTICE)
     parser.add_argument("command", nargs="?", default="up", choices=COMMANDS)
     parser.add_argument("args", nargs=argparse.REMAINDER)
@@ -245,13 +245,16 @@ def main():
     if cmd == "stats":
         if args.args and (len(args.args) != 1 or not args.args[0].isdigit() or not 1 <= int(args.args[0]) <= 3600):
             parser.error("stats takes a duration of 1 to 3600 seconds (default 5)")
-    elif args.args and cmd not in ACTIONS:
+    elif args.args and cmd not in ("setup", *ACTIONS):
         parser.error(f"{cmd} takes no arguments")
     check_host()
     os.umask(0o077)
     default = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "macbox/desktop"
     home = Path(os.getenv("MACBOX_DESKTOP_HOME", default)).expanduser().resolve()
     path = check_path(home)
+    if cmd == "setup":
+        import onboard
+        return onboard.run(home, args.args)
     external = os.getenv("MACBOX_REIMS_DIR")
     tools = install.tools_dir(home, external)
     release = Path(external or tools).resolve()
@@ -298,7 +301,7 @@ def main():
             import recovery
             recovery.kernel_ready()
         if advice := kernel_info()["kernel_advice"]:
-            print(f"macbox desktop: {advice}", file=sys.stderr)
+            print(f"macbox: {advice}", file=sys.stderr)
     if cmd in ("up", "video", "web", "portal"):
         port = int(os.getenv("MACBOX_DESKTOP_PORT", "6082"))
         if not 1024 <= port <= 65535:
@@ -319,6 +322,9 @@ def main():
                               stdin=subprocess.DEVNULL if arguments[0] == "doctor" else None,
                               stdout=subprocess.PIPE if capture else None, check=True).stdout
 
+    if cmd == "password":
+        import agent
+        return agent.show_password(home)
     if cmd == "type-password":
         import agent
         return agent.type_password(home, binary, env)
@@ -361,7 +367,7 @@ def main():
                 return
     if cmd in ("web", "up", "video", "portal"):
         if cmd != "portal" and not path.is_socket():
-            raise ValueError("No display socket. Run 'macbox desktop start' first.")
+            raise ValueError("No display socket. Run 'macbox start' first.")
         if video:
             video.serve(home, lookup(ctl), port)
             return
@@ -377,7 +383,7 @@ def main():
         asyncio.run(browser.run(path, tools / "novnc", port, portal=cmd == "portal", video=video))
         return
     if not binary.is_file():
-        raise ValueError("Run 'macbox desktop install' first")
+        raise ValueError("Run 'macbox install' first")
     if cmd == "doctor":
         print("ARM64 engine:", engine(release), flush=True)
         ctl("doctor")
@@ -405,4 +411,4 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
     except (OSError, ValueError, tarfile.TarError, subprocess.TimeoutExpired) as error:
-        sys.exit(f"macbox desktop: {error}")
+        sys.exit(f"macbox: {error}")
