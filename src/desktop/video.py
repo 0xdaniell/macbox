@@ -125,7 +125,7 @@ def supervise(home, size, pidfile):
     with tempfile.TemporaryDirectory(prefix="video-", dir=home) as directory:
         runtime = Path(directory)
         config = runtime / "sway.conf"
-        template = (ROOT / "src/docker/sway.conf").read_text()
+        template = (ROOT / "src/desktop/sway.conf").read_text()
         config.write_text(template.replace("1920x1080", size))
         env = dict(
             environment(runtime),
@@ -191,7 +191,7 @@ def launch(home, vm, boot, lookup):
 
 def display_for(home, vm):
     if not vm or vm["state"] != "running":
-        raise ValueError("Start with 'macbox desktop video' first")
+        raise ValueError("Start with 'macbox video' first")
     # exec closes the launcher pipe before the new process's environment
     # is always readable. Only retry an empty read, never a different display.
     proc = Path(f"/proc/{int(vm['pid'])}/environ")

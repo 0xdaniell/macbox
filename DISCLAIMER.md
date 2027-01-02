@@ -19,8 +19,7 @@ software.
 ## Operational risks
 
 Virtual machines, GPU passthrough, host configuration changes, scripts, updates and third-party
-downloads can cause data loss, corruption, downtime, security exposure or unexpected costs. For
-example, `MACBOX_DISK_CACHE=unsafe` can cause data loss if the host crashes. Review commands and
+downloads can cause data loss, corruption, downtime, security exposure or unexpected costs. Review commands and
 configuration before running them, restrict access to VM and remote-control interfaces, and keep
 independent backups. You are responsible for deciding whether the software is suitable for your
 environment and for protecting your data and credentials.
@@ -38,5 +37,4 @@ applicable agreements before use: [Apple software licenses](https://www.apple.co
 You are responsible for obtaining the permissions needed for your use and complying with applicable
 law and third-party terms. Neither this notice nor use of macbox waives any third party's rights.
 macbox is not affiliated with, sponsored by or endorsed by Apple Inc. macOS, iOS, Xcode and Metal are
-trademarks of Apple Inc. Other components retain their own licenses; see [credits](docs/credits.md)
-and [patch licenses](src/patches/README.md).
+trademarks of Apple Inc. Other components retain their own licenses; see [credits](docs/credits.md).

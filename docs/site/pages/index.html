@@ -1,13 +1,13 @@
-title: MacBox | Give your coding agents a Mac on Linux
-description: Give Claude Code, Codex or T3 Code a Mac desktop on Linux. Run Mac apps through MCP, work with Xcode and test iPhone apps in a simulator.
+title: MacBox | Give your coding agent a Mac on Linux
+description: Send one prompt to Claude Code, Codex or T3 Code. It installs macOS 27 on your Linux PC, then opens apps, clicks, types and builds in Xcode.
+updated: 2027-01-02
 ---
 <section class="hero">
   <div class="wrap">
-    <p class="eyebrow">macbox</p>
-    <h1>Give your agents a&nbsp;Mac.</h1>
-    <p class="sub">Your agent can open Mac apps, build with Xcode and check an iPhone app in Simulator. Join the desktop in a browser or let the agent work through MCP.</p>
+    <h1>Give your agent a&nbsp;Mac.</h1>
+    <p class="sub">It installs macOS 27 on your Linux PC by itself, then opens apps, clicks, types and builds in Xcode.</p>
     <div class="ctas">
-      <a class="btn" href="#get-started">Get started</a>
+      <a class="btn" href="#get-started">Get the prompt</a>
       <a class="more-link" href="https://github.com/0xdaniell/macbox">View on GitHub</a>
     </div>
     <div class="works"><p>Works with</p><ul>
@@ -16,37 +16,37 @@ description: Give Claude Code, Codex or T3 Code a Mac desktop on Linux. Run Mac 
       <li><svg class="logo" viewBox="0 0 128 128" aria-hidden="true"><path fill="#111" d="M0 10C0 4.47715 4.47715 0 10 0H118C123.523 0 128 4.47715 128 10V118C128 123.523 123.523 128 118 128H10C4.47715 128 0 123.523 0 118V10Z"/><path fill="#fff" d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z"/></svg><span>T3 Code</span></li>
     </ul></div>
   </div>
-  <figure class="shot">
+  <figure class="art">
     <picture>
-      <source type="image/webp" srcset="/images/desk-800.webp 800w, /images/desk-1600.webp 1600w" sizes="(max-width: 1240px) calc(100vw - 40px), 1200px">
-      <img src="/images/desk-1600.jpg" width="1600" height="1200" fetchpriority="high" alt="The macOS 26 desktop in macbox on Linux: Simulator.app shows an iPhone 17 Pro running Nimbus, a weather app, next to Nimbus's website in Safari">
+      <source media="(prefers-reduced-motion: reduce)" srcset="/images/hero-still.png">
+      <img src="/images/hero.svg" width="680" height="352" fetchpriority="high" alt="A drawing of a Mac desktop with an iPhone beside it, both showing a weather app called Nimbus">
     </picture>
-    <figcaption>The full, uncropped screen of macOS 26 in macbox, running on Linux with an Intel integrated GPU. Nimbus is a demo app built for this page.</figcaption>
   </figure>
 </section>
 
 <section class="band" id="get-started">
   <div class="wrap narrow">
     <header class="head">
-      <h2>Let your agent set it&nbsp;up.</h2>
-      <p>Ask your agent to check for an existing Mac first. For a new installation, choose the desktop or the simulator pool.</p>
+      <h2>Send this to your&nbsp;agent.</h2>
+      <p>It checks your PC and asks you everything in one message. Then it does the rest.</p>
     </header>
-<pre class="prompt"><code>Set up https://github.com/0xdaniell/macbox for me. Follow AGENTS.md. Check for an existing Mac first and ask before changing the host.</code></pre>
+<pre class="prompt"><code>Give yourself a Mac on this computer:
+https://github.com/0xdaniell/macbox
+Follow its AGENTS.md and do it all yourself.
+Ask me any questions in one message.
+Finish by showing me the Mac's desktop.</code></pre>
     <div class="needs">
-      <h3>macOS 27 desktop</h3>
-      <p>Use MCP for Mac apps, file transfers and screenshots. Join the same session in a browser. We built and ran a Swift app with Xcode 27.3 and verified Metal output on this experimental ARM64 guest.</p>
-<pre><code>./macbox desktop plan</code></pre>
-      <p class="note">Start with a host check. Plan storage for Xcode and simulator runtimes before restoring macOS. <a href="https://github.com/0xdaniell/macbox/blob/main/docs/desktop.md">Desktop setup</a> · <a href="https://github.com/0xdaniell/macbox/blob/main/docs/agents.md">Agent guide</a></p>
-    </div>
-    <div class="needs">
-      <h3>macOS 26 simulator pool</h3>
-      <p>The Tahoe guest uses Docker, Xcode 26 and iOS 26. Each checkout can claim an iPhone simulator. The screenshot above shows this setup.</p>
-      <p class="note"><a href="https://github.com/0xdaniell/macbox/blob/main/docs/setup.md">Tahoe setup and updates</a></p>
-    </div>
-    <div class="needs" id="update">
-      <h3>Continuous integration</h3>
-      <p>Use a hosted Xcode runner for pull requests. Reserve a dedicated MacBox guest for trusted jobs that need the local Mac or GPU.</p>
-      <p class="note"><a href="https://github.com/0xdaniell/macbox/blob/main/docs/ci.md">CI guide and timings</a></p>
+      <h3>What your PC needs</h3>
+      <ul class="checks">
+        <li>Linux 7.3.9 or newer on an x86-64 processor</li>
+        <li>A GPU with Vulkan. We run it on Intel integrated graphics.</li>
+        <li>16 GB of RAM</li>
+        <li>About 100 GB free on an SSD, or 200 GB with Xcode</li>
+      </ul>
+      <p>This checks your PC and changes nothing:</p>
+<pre><code>git clone https://github.com/0xdaniell/macbox && cd macbox
+./macbox setup --check</code></pre>
+      <p class="note">MacBox is experimental. Apple's license allows macOS only on Apple hardware, and MacBox gives you no rights to it. <a href="https://github.com/0xdaniell/macbox#disclaimer">Read the disclaimer</a></p>
     </div>
   </div>
 </section>

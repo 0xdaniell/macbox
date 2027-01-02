@@ -6,9 +6,9 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["docs/site/**", "docs/images/**", "macbox", "src/sims/bin/mac-sim", ".github/workflows/pages.yml"]
+    paths: ["docs/site/**", "docs/images/**", "macbox", "src/desktop/main.py", ".github/workflows/pages.yml"]
   pull_request:
-    paths: ["docs/site/**", "docs/images/**", "macbox", "src/sims/bin/mac-sim", ".github/workflows/pages.yml"]
+    paths: ["docs/site/**", "docs/images/**", "macbox", "src/desktop/main.py", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

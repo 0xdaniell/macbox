@@ -1,10 +1,10 @@
 name: Desktop
 on:
   pull_request:
-    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/bench/apple/**", "src/docker/sway.conf", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
+    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/bench/apple/**", ".github/workflows/desktop.yml"]
   push:
     branches: [main]
-    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/bench/apple/**", "src/docker/sway.conf", "src/bench/macbench/hostprobe.py", ".github/workflows/desktop.yml"]
+    paths: ["macbox", "src/desktop/**", "tests/**", "src/bench/arm-boot.py", "src/bench/desktop/**", "src/bench/apple/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,7 @@ jobs:
           bash -n macbox
           bash -n src/bench/apple/smoke.sh
           for script in src/bench/desktop/*.cjs; do node --check "$script"; done
+          python3 -m py_compile src/desktop/systemd/agent
           bash -n src/desktop/systemd/desktop
           bash -n src/desktop/systemd/notify
           for recipe in src/bench/desktop/*.sh; do bash -n "$recipe"; done
@@ -37,7 +38,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libfdt1 libslirp0 libspice-server1 \
             libpulse0 libpipewire-0.3-0t64 libasound2t64 libgtk-3-0t64 libgbm1 libusb-1.0-0
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/test" playwright-core@1.66.1
-          MACBOX_DESKTOP_HOME="$RUNNER_TEMP/desktop" ./macbox desktop install
+          MACBOX_DESKTOP_HOME="$RUNNER_TEMP/desktop" ./macbox install
           for target in aarch64 x86_64; do
             "$RUNNER_TEMP"/desktop/reims-vgpu-*/qemu/bin/qemu-system-"$target" --version
           done

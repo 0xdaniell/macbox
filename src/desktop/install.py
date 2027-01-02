@@ -1,4 +1,4 @@
-"""User-local desktop tools. Never touch a Tahoe build or the system package manager."""
+"""User-local desktop tools. Never touch the system package manager."""
 import os
 from pathlib import Path
 import platform

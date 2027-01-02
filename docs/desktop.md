@@ -8,8 +8,7 @@ Our [macOS 27.3.1 restore](measurements/viewer-2026-12-30.md) reached Finder und
 Rootstock. We [built and ran a Swift application with Xcode 27.3](ci.md#measured-on-macbox),
 checked incremental builds, converted a document and verified Metal output.
 The [iPhone test](ci.md#check-a-mac) passed on an iOS 27.3 simulator. This
-checks a Swift package with XCTest. The Tahoe pool and Device panel integration
-remain specific to the Intel guest.
+checks a Swift package with XCTest.
 See the [December 29 migration results](measurements/migration-2026-12-29.md)
 for the source build, Intel GPU tests and measured limitations.
 
@@ -24,8 +23,16 @@ Its standard virtualization grant is for qualifying Apple-branded computers alre
 the Apple software, with further conditions. A compatible PC does not by itself qualify.
 Check your rights before installing. MacBox ships no Apple software.
 
-From the checkout, run `./macbox desktop plan`. It prints the proposed settings as JSON,
-doesn't download anything, and exits unsuccessfully for an incompatible kernel. Check the following prerequisites before starting.
+The easy way is to [let an agent do it](../README.md#send-this-to-your-agent), or to run the same
+two commands yourself.
+
+```sh
+./macbox setup --check      # says what to fix, changes nothing
+./macbox setup --licensed   # tools, macOS, a login, the macbox27 command and the agent skill
+```
+
+The rest of this page is the detail behind them. `./macbox plan` prints the proposed settings as
+JSON, downloads nothing and exits unsuccessfully for an incompatible kernel.
 
 - Python 3.12 or later, Bash, Linux on x86-64 or compatible ARM64, a Vulkan GPU and access
   to KVM and `/dev/udmabuf`. [Reims requires Linux 7.2+](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/install.md#L13-L46)
@@ -33,7 +40,7 @@ doesn't download anything, and exits unsuccessfully for an incompatible kernel. 
   keep VT-x enabled, KVM and KVM Intel available, udmabuf enabled, and a working
   DRM render driver for the GPU. Check read/write access as the account running MacBox,
   including over SSH. The JSON device flags only test permissions. Verify Vulkan with
-  the installed `doctor` and the actual GPU with `desktop show`.
+  the installed `doctor` and the actual GPU with `macbox show`.
   Ubuntu's `uname -r` includes an ABI number. Check `kernel_base` in the plan, which
   uses the running Ubuntu kernel's `/proc/version_signature`. If an older kernel has
   vendor backports, verify the [swap fix](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=5cac0245ebe643f773302a96d9a68307b2a85741)
@@ -55,26 +62,23 @@ doesn't download anything, and exits unsuccessfully for an incompatible kernel. 
   `export MACBOX_DESKTOP_DISK_GIB=192`
   **before the first restore**. Reims cannot grow an existing ARM guest disk.
 
-On a suitable, licensed host, run one command and keep the terminal open.
-
-```sh
-./macbox desktop
-```
-
-First use installs checksummed tools into a private directory and runs the Reims doctor.
+Setup installs checksummed tools into a private directory and runs the Reims doctor.
 It asks Reims to [restore macOS 27.3.1](https://github.com/steelbrain/reims-vgpu/blob/master/docs/using-reims-ctl.md)
 from Apple's IPSW. This depends on Apple still authorizing that build. The guest creates
-its Data volume and restarts. After startup the terminal prints a private link. Open it
-to complete Setup Assistant yourself. Subsequent starts reuse the same guest.
+its Data volume and restarts into Setup Assistant. Setup gives the disk 192 GiB. It is sparse
+and grows with use.
+
+`./macbox up` is the smaller standalone route. It restores a 64 GiB guest without the agent
+command and prints a private browser link. Use one route per directory.
 
 The default directory is `$XDG_DATA_HOME/macbox/desktop`, falling back to
 `~/.local/share/macbox/desktop`. To change it, set `MACBOX_DESKTOP_HOME` to a short
 absolute path before first use. Keep its mode at 700. Keep this setting consistent across
 terminals and MCP clients. Each directory has its own registry, disk and browser socket.
-The Intel VM and its `macbox.env` stay untouched.
 
-| Command after `./macbox desktop` | Purpose |
+| Command after `./macbox` | Purpose |
 | --- | --- |
+| `setup` | Everything, for an agent. `--check` only looks. Run it again to update. |
 | `install` | Install only the host tools. No guest download. |
 | `verify` | Test the complete Rootstock distribution on x86-64. JSON separates integration from host readiness. |
 | `doctor` | Check the installed tools, kernel, drivers and permissions. |
@@ -93,7 +97,7 @@ forward that same port. Do not expose the server or the raw display socket on a 
 
 ## Optional hardware video
 
-Use this path to try the same Sway and Selkies capture method used for Tahoe. It needs
+This path captures the Mac with Sway and encodes it with Selkies. It needs
 Sway, its headless backend and a working render node. On Intel, check that the VA-API
 driver advertises an H.264 encode entry point with
 `vainfo --display drm --device /dev/dri/renderD128`. Use `MACBOX_RENDER_NODE` to select
@@ -108,7 +112,7 @@ uv venv --python 3.13 "${MACBOX_DESKTOP_HOME:?Set a private desktop directory}/v
 uv pip install --python "$MACBOX_DESKTOP_HOME/video-tools/bin/python" selkies==2.3.2 pixelflux==2.3.2
 export PATH="$MACBOX_DESKTOP_HOME/video-tools/bin:$PATH"
 python3 src/desktop/prepare_video.py
-./macbox desktop video
+./macbox video
 ```
 
 Use a fresh virtual environment for each version. The preparation command is only
@@ -141,7 +145,7 @@ boot into video mode. The ordinary `web` command remains available for recovery.
   and replaces its beta 5.1 monitor with [Rootstock beta 7](https://github.com/steelbrain/rootstock/releases/tag/v0.1.0-beta.7)
   in a temporary directory. MacBox checks both archives by SHA-256. The pair
   passed monitor ABI 8, doctor and [disposable guest checks](measurements/release-2026-12-31.md).
-  Rootstock is experimental. Check `desktop verify` and the running engine with `desktop stats 10`.
+  Rootstock is experimental. Check `macbox verify` and the running engine with `macbox stats 10`.
 - Upstream retires nightlies. If this Reims download returns HTTP 404, the
   installer announces the [December 28 weekly](https://github.com/steelbrain/reims-vgpu/releases/tag/2026-12-28.5b25cbd)
   and installs it with slower TCG. Other errors, including mismatched digests,
@@ -149,7 +153,7 @@ boot into video mode. The ordinary `web` command remains available for recovery.
   tested on macOS, use the [source build](../src/bench/desktop/reims-source.md)
   with `--low-memory` and set `MACBOX_REIMS_DIR` to its root. The installer still
   supplies web assets. Keep the old build until after a clean shutdown and test boot.
-- Keep the Intel guest as the fallback. [Reims reports](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/install.md#L7-L11)
+- [Reims reports](https://github.com/steelbrain/reims-vgpu/blob/6164650b4e58253c7537ffbf29f7fc633fb69739/docs/install.md#L7-L11)
   one x86 macOS 27 desktop on Windows with AMD graphics. This leaves the Linux Intel
   path unproven. An application compatibility layer cannot test the installed OS, boot
   chain, Finder, WindowServer or the guest driver together.
@@ -174,7 +178,7 @@ boot into video mode. The ordinary `web` command remains available for recovery.
   The browser has no audio, shared clipboard, file picker or VM power controls. Hardware
   H.264 encoding was active on the portal. The guest frame rate remains unverified. With the Reims GPU,
   a [refresh can request a full image readback](https://github.com/steelbrain/qemu-reims-vgpu/blob/e6526f92eeb8cac9c63cb0b63fe97f28c14f71cd/hw/display/reims-graphics-pci.c#L2624-L2661).
-  [Tahoe measured only 2–3 FPS over QEMU VNC](performance.md#tried-no-gain).
+  An earlier Intel guest measured only 2–3 FPS over QEMU VNC.
   Keep the video path available until both have been measured on the new guest.
 
 ### Source and nightly validation on x86-64
@@ -191,16 +195,16 @@ Use a new private staging directory. Staging never changes the active installati
 python3 src/bench/desktop/nightly.py
 python3 src/bench/desktop/nightly.py --tag "$tag" --sha256 "$digest" --stage "$stage"
 export MACBOX_REIMS_DIR="$stage/$name"  # name from the first command
-./macbox desktop install
-./macbox desktop verify
+./macbox install
+./macbox verify
 ```
 
 Require both `rootstock_integrated` and `doctor_passed` before relying on this path.
 The pinned weekly can run TCG even though it fails a Rootstock-specific check. Verification
 tests the QEMU chosen by Reims, guest drivers, machine and GPU devices, accelerator,
 monitor ABI, target macOS version and persistent translation store support. An upgrade
-can still change which engine a running guest actually uses. Recheck `desktop show`
-and `desktop stats 10`. An ambiguous accelerator list yields null in the sample.
+can still change which engine a running guest actually uses. Recheck `macbox show`
+and `macbox stats 10`. An ambiguous accelerator list yields null in the sample.
 The `translated-code` cache is sparse. Stats count allocated blocks, excluding snapshots.
 Shut down cleanly before switching distributions. Never change an active or suspended VM.
 
@@ -219,7 +223,7 @@ the same environment as the launching terminal. The command restricts the
 ```json
 {
   "mcpServers": {
-    "macbox": { "command": "/absolute/path/to/macbox", "args": ["desktop", "mcp"] }
+    "macbox": { "command": "/absolute/path/to/macbox", "args": ["mcp"] }
   }
 }
 ```
@@ -239,12 +243,12 @@ acknowledgement does not guarantee that the next picture is current.
 An agent without MCP can also use the CLI.
 
 ```sh
-./macbox desktop screenshot -o before.png
-./macbox desktop key cmd+space
-./macbox desktop type TextEdit
-./macbox desktop key return
-./macbox desktop wait settle --seconds 10
-./macbox desktop screenshot -o after.png
+./macbox screenshot -o before.png
+./macbox key cmd+space
+./macbox type TextEdit
+./macbox key return
+./macbox wait settle --seconds 10
+./macbox screenshot -o after.png
 ```
 
 ## Evidence
@@ -343,7 +347,7 @@ path and `CHROME` set to Chromium. [CI](../.github/workflows/desktop.yml) shows 
 
 ```sh
 export MACBOX_DESKTOP_HOME="$(mktemp -d)"
-./macbox desktop install
+./macbox install
 SMOKE_TIMINGS=1 python3 tests/desktop-smoke.py "$MACBOX_DESKTOP_HOME"/reims-vgpu-*
 ```
 
@@ -381,7 +385,7 @@ the final document, and check the picture after reconnect. Repeat after suspend 
 Measure boot to interaction, delivered frames, dropped frames and input-to-visible-response
 latency under load against a real Mac at the same resolution.
 
-Compare `desktop stats 60` with the viewer closed, open and actively scrolling. This command
+Compare `macbox stats 60` with the viewer closed, open and actively scrolling. This command
 reads QEMU's process CPU in cores, PSS, swap, host storage I/O, main disk allocated bytes and
 DRM render time in milliseconds where available. A null GPU reading means no usable counter.
 Run the [Xcode, document and Metal workloads](../src/bench/apple/README.md) with

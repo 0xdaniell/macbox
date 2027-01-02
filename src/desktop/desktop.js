@@ -134,5 +134,5 @@ if (portal || /^[a-zA-Z0-9_-]{43}$/.test(token)) {
     connect();
 } else {
     state.textContent = "No session";
-    hint.textContent = "Open the private link printed by macbox desktop in your terminal.";
+    hint.textContent = "Open the private link printed by macbox in your terminal.";
 }

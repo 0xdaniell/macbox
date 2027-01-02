@@ -125,7 +125,7 @@ def trial(args, mode, stack):
             time.sleep(0.3)
     elif mode in ("selkies", "webrtc"):
         config = here / "sway.conf"
-        config.write_text((REPO / "src/docker/sway.conf").read_text().replace("1920x1080", "1280x800"))
+        config.write_text((REPO / "src/desktop/sway.conf").read_text().replace("1920x1080", "1280x800"))
         sway = spawn(
             ["sway", "-c", config],
             WLR_BACKENDS="headless",

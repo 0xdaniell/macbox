@@ -1,9 +1,9 @@
 # Restore after a reboot and keep one private browser address
 
-This optional Linux x86-64 setup uses a systemd user service for the VM
+`./macbox setup` installs this for you. The setup uses a systemd user service for the VM
 and a socket-activated browser gateway. It uses a separate Reims registry.
-It needs a verified Rootstock distribution, a compatible running kernel,
-a local Apple restore image, and authorization for this host. Read the
+Recovery needs a verified Rootstock distribution, a compatible running kernel
+and authorization for this host. A restore it starts itself also needs a local Apple image. Read the
 [desktop requirements and license](desktop.md#start-here) first.
 See the [measured portal costs](measurements/portal-2026-12-29.md).
 
@@ -78,56 +78,34 @@ See the [local comparisons](measurements/viewer-2026-12-30.md#adaptive-streaming
 
 ## Set up a private host
 
-Choose a **short absolute directory** without spaces, shell metacharacters or
-percent signs. Use an existing dedicated, mounted fast volume. For example,
-with a private directory at `/fast/macbox`, a verified extracted Reims
-distribution inside it and a checked-out revision of this branch, run from
-the repository root. Use new paths. Keep old revisions for rollback.
+`./macbox setup --licensed` does all of this. Add `--tailscale` for the private browser
+address and `--autostart` for recovery after a reboot. Run it again after `git pull` to
+update. A running or suspended Mac keeps its software until it is stopped.
 
-```sh
-export H=/fast/macbox
-install -d -m 700 "$H"
-export MACBOX_DESKTOP_HOME="$H" MACBOX_REIMS_DIR="$H/current"
-# Select a previously verified build. Never change this under a live or suspended VM.
-ln -s "$verified_release" "$H/current"
-./macbox desktop install
-./macbox desktop plan
-./macbox desktop verify
-revision=$(git rev-parse HEAD)
-mkdir "$H/app-$revision"
-git archive "$revision" macbox src/desktop src/docker/sway.conf \
-  src/bench/macbench/{__init__,hostprobe}.py | tar -x -C "$H/app-$revision"
-ln -s "app-$revision" "$H/app"
-install -m 700 src/desktop/systemd/{desktop,notify} "$H/"
-```
+Setup uses `$MACBOX_DESKTOP_HOME`, or `~/.local/share/macbox/desktop`. This page calls it `$H`.
 
-To roll out a viewer independently of a running VM, extract another verified
-revision as above and point `$H/portal-app` at its directory. Only the portal
-uses this optional link. Restarting `macbox-portal.service` drops the viewer
-connection and leaves the Mac running. Remove the override to return to the
-viewer bundled with `$H/app`. Keep `$H/app` and `$H/current` pinned until the
-guest is stopped. The `release` command is reserved for the recovery service
-shutdown hook. Use `desktop plan` to inspect installed versions.
+| In `$H` | Purpose |
+| --- | --- |
+| `current` | The Reims distribution in use. A link to your own [source build](../src/bench/desktop/reims-source.md) is kept on update. |
+| `app-*`, `app`, `agent-app` | Copies of the launcher, pinned so a later `git pull` cannot change a running Mac. |
+| `portal-app` | Optional. A different copy for the browser view only. |
+| `bin`, `lib` | Private tools and libraries, searched first. |
+| `macbox-login.cred` | The Mac user's generated password, encrypted for this Linux user. |
 
-The wrapper uses `$H/bin` and `$H/lib` first for private tools and libraries.
-It selects a 192 GiB sparse disk before first restore. Follow the
-[video instructions](desktop.md#optional-hardware-video) to install Selkies
-in a private environment. For 2.3.2 run `python3 src/desktop/prepare_video.py`
-with that environment first on `PATH` before linking its executable as
-`$H/bin/selkies`. The portal uses the extracted viewer while the encoder sleeps.
-A healthy Intel VA-API driver, Sway and a working Vulkan device are required
-for this configuration. Otherwise set both video switches below to off.
-Place the [checked 27.3.1 archive](measurements/migration-2026-12-29.md#restore-preflight)
-in `$H/data/installers`. That directory can point at a private bulk volume.
+Keep `app` and `current` pinned until the guest is stopped. Restarting
+`macbox-portal.service` drops the viewer and leaves the Mac running. The `release` command is
+reserved for the recovery service. Use `macbox27 plan` to inspect installed versions.
 
-Create `$H/recovery.toml` with mode 0600. This example assumes an ordinary
-thick volume. Only set `authorized` to true once authorized to install and run
-macOS on this machine. It does not agree to terms or sign in.
+For hardware video follow the [video instructions](desktop.md#optional-hardware-video), link the
+Selkies executable as `$H/bin/selkies`, set `video = true` below and add
+`MACBOX_SERVE_VIDEO=1` to `$H/portal.env`. It needs Sway and a working VA-API driver.
+
+Setup writes `$H/recovery.toml` with mode 0600 after the owner confirms their rights.
 
 ```toml
-authorized = false
+authorized = true
 volume = "/fast"
-video = true
+video = false
 ```
 
 On a thin pool **also set** `pool_report` to an absolute path to a trusted
@@ -146,16 +124,17 @@ service. The service stops its own guest on a restart.
 
 ## Private browser route
 
+`./macbox setup --tailscale` reads the device name and its owner from Tailscale, writes
+`$H/portal.env` and starts the portal socket. It then prints the one command that
+opens the address.
+
+```sh
+tailscale serve --bg --https=8481 http://127.0.0.1:6081
+```
+
 This gateway expects [Tailscale Serve identity headers](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
 from a system tailscaled running as root. Use a tailnet-only route, never a
-public Funnel. Match the exact DNS name, any nondefault HTTPS port, and
-one untagged Tailscale user. Put these settings in `$H/portal.env`, mode 0600.
-
-```ini
-MACBOX_SERVE_HOST=desktop.example.ts.net:8481
-MACBOX_SERVE_OWNER=owner@example.org
-MACBOX_SERVE_VIDEO=1
-```
+public Funnel. The device must belong to one untagged Tailscale user.
 
 The gateway listens on 127.0.0.1 only. It checks Host and the Serve login
 on every request and checks Origin and the root-owned peer for WebSocket
@@ -163,27 +142,11 @@ access. The full desktop is sensitive. Protect the service account, its
 project agents, the private data directory and root access on the host.
 The encoder authenticates on a private Unix socket after peer PID and UID
 verification. No viewer password is embedded in the browser URL.
-The ordinary `desktop web` command retains separate, short-lived token access.
+The ordinary `macbox web` command retains separate, short-lived token access.
 
-Check that TCP 6081 is free. It can conflict with a legacy Tahoe screen.
-Stop the portal socket and service before switching the same port back to
-a previous deployment. For another local port, edit both the socket and
+Check that TCP 6081 is free. For another local port, edit both the socket and
 `MACBOX_DESKTOP_PORT` in the service. Do not replace an existing Serve route
 without checking its current owner.
-
-```sh
-units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-mkdir -p "$units"
-for unit in src/desktop/systemd/macbox-*; do
-  sed "s|@HOME@|$H|g" "$unit" >"$units/${unit##*/}"
-done
-systemd-analyze --user verify "$units"/macbox-{portal.socket,portal.service,recovery.service}
-systemctl --user daemon-reload
-systemctl --user enable --now macbox-portal.socket
-# Only for a new, authorized Serve route. Reuse an existing mapping when possible.
-tailscale serve --bg --https=8481 http://127.0.0.1:6081
-systemctl --user enable --now --no-block macbox-recovery.service
-```
 
 For an optional ready notification, put only a trusted HTTPS webhook URL in
 `$H/notify.curl` in curl configuration format, mode 0600. This is a credential.
@@ -202,21 +165,13 @@ journalctl --user -u macbox-recovery.service -u macbox-portal.service -n 50
 
 ## Agents on a shared desktop
 
-Pin the agent tools separately from the recovery and portal revisions. Use a
-fresh link on first installation, with the same private home and revision as above.
-
-```sh
-ln -s "app-$revision" "$H/agent-app"
-install -m 700 src/desktop/systemd/agent "$H/agent"
-ln -s "$H/agent" "$HOME/.local/bin/macbox27"
-macbox27 status
-```
-
-The [agent skill](../src/desktop/skills/macbox27/SKILL.md) teaches the command.
+Setup links `macbox27` into `~/.local/bin` and the [agent skill](../src/desktop/skills/macbox27/SKILL.md)
+into `~/.claude/skills` and `~/.agents/skills`.
 Anyone with this access can see and operate the same Mac. This is cooperative
 scheduling, not a security boundary.
 
-`macbox27 status`, `plan`, `verify`, `stats`, `logs` and `show` only read.
+`macbox27 status`, `plan`, `verify`, `stats`, `logs` and `show` only read. `web` opens
+a private browser link on this computer, and `password` shows the Mac's password in a terminal.
 Everything else needs `macbox27 take`, which reserves the desktop for one
 session. The session comes from `MACBOX_SESSION` or the T3 Code, Codex or Claude
 Code thread. The reservation ends with `macbox27 yield` or after 90 seconds
@@ -231,9 +186,9 @@ encoder only runs for a video viewer. The compositor stays available for reconne
 The command has no restore, snapshot rollback, suspend or forced shutdown.
 `macbox27 stop` asks macOS to shut down normally.
 
-Optional local login uses a private `$H/macbox-login.cred` encrypted with
-`systemd-creds --user encrypt --name=macbox-login`. Supply a JSON object with
-`username` and `password` over stdin from a trusted local credential source.
+Setup generates the local login and keeps it in `$H/macbox-login.cred`, encrypted with
+`systemd-creds --user encrypt --name=macbox-login`. This needs systemd 256 or newer. To replace
+it, supply a JSON object with `username` and `password` over stdin from a trusted local source.
 Keep a separate owner-controlled recovery copy in case the host key changes.
 All clients with the same Linux identity can decrypt this credential. The CLI
 `type-password` sends only the printable ASCII password over stdin, without

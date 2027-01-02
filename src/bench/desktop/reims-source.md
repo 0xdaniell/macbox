@@ -19,8 +19,8 @@ out="${MACBOX_DESKTOP_HOME:?Set a private desktop directory}/source-80d9283-beta
 JOBS=7 src/bench/desktop/reims-source.sh --low-memory "$out"
 src/bench/desktop/reims-source.sh --verify "$out"
 export MACBOX_REIMS_DIR="$out"
-./macbox desktop install
-./macbox desktop verify
+./macbox install
+./macbox verify
 ```
 
 The build checks both guest driver sets and the Ambrosia module. It permits
@@ -30,7 +30,7 @@ and the same configure options as the GTK build. The installer downloads the [be
 and checks both the archive and monitor digests.
 
 `--verify` rechecks the tool versions, compiled device and backend lists and
-monitor digest. `desktop verify` also checks the host and accelerator for macOS 27.
+monitor digest. `macbox verify` also checks the host and accelerator for macOS 27.
 Only a real guest run can establish desktop performance. Omit `MACBOX_REIMS_DIR`
 to use the regular release again.
 
